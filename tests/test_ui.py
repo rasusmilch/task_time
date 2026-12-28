@@ -223,7 +223,14 @@ def test_timesheet_four_sections_manual_return_and_draft_scope(ordinary):
     semantic = s.recon_grid.selection
     assert semantic == (key, '2026-10-19')
     s.reconciliation_period.set('Custom');s.reconciliation_start.set('2026-10-01');s.reconciliation_end.set('2026-10-02')
-    assert s.reconciliation_manual_action();pump(app.root,lambda:s.mode=='confirmation_manual' and s.polr_ready)
+    assert s.reconciliation_manual_action()
+    assert s.mode=='confirmation_manual' and not s.polr_ready and not s.polr_tokens
+    assert s.polr_task_control.current()==-1 and not s.confirm_polr()
+    s.polr_task_control.current(s.polr_task_choices.index(key))
+    s.polr_date.set(semantic[1])
+    assert s.refresh_polr()
+    pump(app.root,lambda:s.polr_ready)
+    assert s.polr_manual_key==semantic
     assert not s.close() and not s.saved_reports() and not s.show_timesheet()
     assert s.defer_polr();pump(app.root,lambda:s.mode=='reconciliation' and s.reconciliation_current)
     assert {k:v for k,v in s.reconciliation_applied.items() if k!='cutoff_utc_us'}=={k:v for k,v in applied.items() if k!='cutoff_utc_us'} and s.recon_grid.selection==semantic

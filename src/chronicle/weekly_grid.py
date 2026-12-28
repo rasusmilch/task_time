@@ -17,10 +17,7 @@ class WeeklyGrid(ttk.Frame):
     def __init__(self, parent, *, paired, changed):
         super().__init__(parent)
         self.paired, self.changed = paired, changed
-        self.pages = ()
-        self.page = self.selection = self.cursor = None
-        self.rows, self.collapsed = [], set()
-        self.offset = self.pan = self.name_pan = self.index = self.day = 0
+        self._reset()
         self.review = tk.BooleanVar(self, False)
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
@@ -64,9 +61,6 @@ class WeeklyGrid(ttk.Frame):
         self.bold = font.Font(self, family='Arial', size=10, weight='bold')
         self.normal = font.Font(self, family='Arial', size=10)
         self.small = font.Font(self, family='Arial', size=9, weight='bold')
-        self._metrics = {}
-        self.header, self.row_height, self.capacity = 42, 30, 1
-        self.left = self.col = 1
         self.heading.grid_remove()
         self.toolbar.grid_remove()
         self.bind('<Configure>', self._wrap)
@@ -78,6 +72,17 @@ class WeeklyGrid(ttk.Frame):
         for event, step in (('<Button-4>', -1), ('<Button-5>', 1)):
             c.bind(event, lambda e, n=step: self.scroll('scroll', n, 'units'))
         c.bind('<MouseWheel>', lambda e: self.scroll('scroll', -1 if e.delta > 0 else 1, 'units'))
+
+    def _reset(self):
+        self.laid_out = False
+        self.pages = self.rows = ()
+        self.selection = self.page = self.cursor = None
+        self.collapsed = set()
+        self.by_id, self.positions, self.names_by_key, self._metrics = {}, {}, {}, {}
+        self.offset = self.pan = self.name_pan = self.index = self.day = 0
+        self.name_extent = self.min_lane = self.bottom = self.viewport = 0
+        self.header, self.row_height, self.capacity = 42, 30, 1
+        self.left = self.col = 1
 
     def _wrap(self, event=None):
         # Reserve control widths first so fonts and multi-week titles can wrap.
@@ -98,7 +103,20 @@ class WeeklyGrid(ttk.Frame):
     def selected(self):
         if not self.selection or not self.selection[1]:
             return None
-        return self.by_id[self.selection[0]].days[self.page.dates.index(self.selection[1])]
+        task, date = self.selection
+        if task not in self.by_id or date not in self.page.dates:
+            return None
+        return self.by_id[task].days[self.page.dates.index(date)]
+
+    def visible_day(self):
+        day = self.selected
+        if not self.laid_out or not day or not day.populated:
+            return None
+        row = self.positions['task', day.task_id] - self.offset
+        x = self.page.dates.index(day.date)*self.col - self.pan
+        if 0 <= row*self.row_height < self.bottom-self.header and -self.col < x < self.viewport:
+            return day
+        return None
 
     def position(self):
         if not self.pages:
@@ -108,11 +126,17 @@ class WeeklyGrid(ttk.Frame):
                     top=self.rows[self.offset].key if self.rows and self.offset < len(self.rows) else None)
 
     def install(self, pages, position=None, *, switching=False):
+        self._reset()
+        try:
+            self._install(pages, position, switching)
+        except Exception:
+            self.clear()
+            raise
+
+    def _install(self, pages, position, switching):
+        if not pages:
+            raise ValueError('Missing weekly pages')
         self.pages = pages
-        self.index = 0
-        self.collapsed = set()
-        self.selection = self.cursor = None
-        self.pan = self.offset = self.day = self.name_pan = 0
         if not position:
             self.review.set(False)
         else:
@@ -132,8 +156,11 @@ class WeeklyGrid(ttk.Frame):
         self.filter(top=position and position['top'])
 
     def clear(self):
-        self.pages = self.rows = ()
-        self.selection = self.page = self.cursor = None
+        self._reset()
+        self.review.set(False)
+        self.names.grid_remove()
+        for bar in (self.names, self.vertical, self.horizontal):
+            bar.set(0, 1)
         self.heading.grid_remove()
         self.toolbar.grid_remove()
         self.detail.configure(text='')
@@ -147,6 +174,8 @@ class WeeklyGrid(ttk.Frame):
             self.filter()
 
     def filter(self, *, top=None):
+        if not self.pages:
+            return
         full = self.pages[self.index]
         filtered = self.review.get()
         page = self.page = full.filtered() if filtered else full
@@ -258,6 +287,8 @@ class WeeklyGrid(ttk.Frame):
         self.changed()
 
     def expand_all(self, expand):
+        if not self.laid_out:
+            return
         self.collapsed = set() if expand else {r.key for p in self.pages for r in p.rows if r.branch}
         self._visible()
 
@@ -266,6 +297,8 @@ class WeeklyGrid(ttk.Frame):
         self._visible()
 
     def click(self, event):
+        if not self.laid_out:
+            return
         self.canvas.focus_set()
         i = self.offset + (event.y-self.header)//self.row_height
         self.selection = self.cursor = None
@@ -292,7 +325,7 @@ class WeeklyGrid(ttk.Frame):
         self.selection = (row.key[1], day)
 
     def key(self, event):
-        if not self.pages:
+        if not self.laid_out:
             return
         k = event.keysym
         index = self.positions.get(self.cursor, -1)
@@ -329,15 +362,21 @@ class WeeklyGrid(ttk.Frame):
         return pos + int(args[1])*(visible if args[2] == 'pages' else unit)
 
     def scroll(self, *args):
+        if not self.laid_out:
+            return
         self.offset = self._scroll(args, self.offset, len(self.rows), self.capacity)
         self.draw()
+        self.changed()
 
     def pan_cells(self, *args):
-        if self.pages:
+        if self.laid_out:
             self.pan = self._scroll(args, self.pan, 8*self.col, self.viewport, 16)
             self.draw()
+            self.changed()
 
     def pan_names(self, *args):
+        if not self.laid_out:
+            return
         self.name_pan = self._scroll(args, self.name_pan, self.name_extent, self.left, 16)
         self.draw()
 
@@ -348,6 +387,7 @@ class WeeklyGrid(ttk.Frame):
         return pos
 
     def draw(self, event=None):
+        self.laid_out = False
         c = self.canvas
         c.delete('all')
         w, h = c.winfo_width()-2, c.winfo_height()-2
@@ -380,6 +420,7 @@ class WeeklyGrid(ttk.Frame):
             c.create_text(w//2, h//2, fill=MUTED, text=self.empty)
         self._paint(1, self.header, header=True)
         self._paint(self.bottom, h, footer=True)
+        self.laid_out = self.bottom > self.header and self.viewport > 0
 
     def _paint(self, y, end, row=None, *, header=False, footer=False):
         c, page = self.canvas, self.page

@@ -1,3 +1,4 @@
+import pytest
 from conftest import uid, M
 from report_example import example, MINUTES, QUARTERS, CUTOFF
 from chronicle.weekly import Amount
@@ -8,6 +9,7 @@ def test_chicago_week_and_registered_bytes(client, tmp_path):
     h = client
     keys = example(h)
     c = h.service.prepare_timesheet_preview(export_id=uid(), cutoff_utc_us=CUTOFF)
+    assert c.report_sha256 == '67564104d73aad95791f97a4e7bd44936282f66214ce9a2e9352562befc19625'
     page, = c.weeks()
     assert [r.label.text for r in page.rows] == [
         'Controls', 'Motor drive', 'Design review', 'Schematic', 'PCB layout', 'Debug',
@@ -203,3 +205,92 @@ def test_dst_both_transitions_and_date_only_deletion(client):
     assert 'No work' in c.report_text and '0 entries' in c.report_text
     assert 'Duplicate' in c.report_text.split('CHANGE HISTORY')[1]
     assert 'Duplicate' not in c.report_text.split('CHANGE HISTORY')[0]
+
+
+def test_scoped_labels_survive_retirement_move_and_restart(client, monkeypatch, tmp_path):
+    from chronicle.sqlite_store import SQLiteStore
+    from chronicle.weekly import standalone_names
+    from conftest import Client
+    h = client
+    p = h.project(name='Motor drive')
+    q = h.project(name='Other')
+    unused, b, c = [h.task(p, name='Debug') for _ in range(3)]
+    h.dated(b, '0:30')
+    h.dated(c, '0:45')
+    h.lifecycle('task', unused)
+    candidate = h.preview(c)
+    assert candidate.weeks()[0].rows[-1].label.text == 'Debug [3]'
+    assert 'Debug [3]' in candidate.report_text and unused not in str(candidate.content())
+    assert [t.name for t in candidate.tasks] == ['Debug']
+    h.send('register_timesheet_export', candidate=candidate.content())
+    review = h.service.read_delete_preview('task', unused)
+    assert review['eligible'], review['reasons']
+    h.send('delete_task', task_id=unused, expected_version=2, review=review, confirmed_text='DELETE')
+    assert h.preview(c).weeks()[0].rows[-1].label.text == 'Debug [2]'
+    h.send('move_task_branch', **h.move_args(c, q))
+    h.send('rename_task', task_id=c, expected_version=2, name='Rework')
+    root = h.store.directory
+    h.store.close()
+    monkeypatch.setattr('chronicle.timesheet.render', lambda *a: pytest.fail('Unexpected rendering'))
+    db = SQLiteStore(root)
+    try:
+        service = Client(db).service
+        stored = service.read_registered_timesheet_export(candidate.export_id)
+        assert stored == candidate and standalone_names(stored.report_context.nodes)[c] == 'Debug [3]'
+        assert [r.label.text for r in stored.weeks()[0].rows] == ['Motor drive', 'Debug [3]']
+        out = tmp_path/'frozen.txt'
+        assert service.materialize_registered_timesheet_export(candidate.export_id, out).verified
+        assert out.read_bytes() == candidate.report_utf8
+    finally:
+        db.close()
+
+
+def test_reserved_literals_project_context_and_changes(client):
+    from chronicle.weekly import standalone_names, labels, hierarchy
+    h = client
+    p, q, literal = [h.project(name=name) for name in ('Controls', 'Controls', 'Controls [1]')]
+    a, b, named = [h.task(p, name=name) for name in ('Debug', 'Debug', 'Debug [1]')]
+    sub = h.project(q, name='Motor')
+    other = h.task(sub, name='Debug')
+    for key in (a, b, named, other):
+        entry = h.dated(key)
+        h.send('edit_date_only_work', task_id=key, entry_id=entry, expected_revision=1,
+               work_date='2026-10-19', duration_text='0:30', comment='Adjusted')
+    state = h.state()
+    nodes = hierarchy(state['tasks'], state['projects'])
+    catalog = labels(nodes)
+    assert [catalog['project', k].text for k in (p, q, literal)] == ['Controls [2]', 'Controls [3]', 'Controls [1]']
+    assert [catalog['task', k].text for k in (a, b, named)] == ['Debug [2]', 'Debug [3]', 'Debug [1]']
+    for key in (a, b, named, other):
+        c = h.export(key)
+        label = catalog['task', key].text
+        assert c.weeks()[0].rows[-1].label.text == label
+        assert c.report_text.count(label) == 3
+        assert key not in c.report_text
+    # Duplicate task parents must also remain recognizable in a standalone review.
+    parents = [h.task(q, name='Assembly') for _ in range(2)]
+    children = [h.task(q, parent, name='Wiring') for parent in parents]
+    for k in children:
+        h.dated(k)
+    tasks = standalone_names(h.preview().report_context.nodes)
+    for i, k in enumerate(children, 1):
+        assert f'Assembly [{i}]' in tasks[k] and 'Controls [3]' in tasks[k]
+    # Ambiguous names in separate branches need visible context even with duplicate projects.
+    x, y = [h.task(h.project(parent, name='Assembly'), name='Wiring') for parent in (p, q)]
+    for key in (x, y):
+        h.dated(key)
+    names = standalone_names(h.preview().report_context.nodes)
+    assert 'Controls [2]' in names[x] and 'Controls [3]' in names[y] and names[x] != names[y]
+    for key in (x, y):
+        c = h.preview(key)
+        assert standalone_names(c.report_context.nodes)[key] == names[key]
+
+
+def test_label_change_requires_fresh_preview(client):
+    h = client
+    p = h.project()
+    a, b = h.task(p, name='Debug'), h.task(p, name='Debug')
+    h.dated(b)
+    c = h.preview(b)
+    h.send('rename_task', task_id=a, expected_version=1, name='Other')
+    h.send('register_timesheet_export', expect='rejected', candidate=c.content())

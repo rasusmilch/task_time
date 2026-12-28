@@ -11,7 +11,7 @@ from chronicle.startup import StartupWindow
 from chronicle.timekeeping import from_us
 from chronicle.worker import DatabaseWorker, Message
 from report_example import example, CUTOFF
-from test_ui import root, ordinary, pump, settled, sheet, project, task, submit
+from test_ui import root, ordinary, pump, settled, sheet, project, task, submit, facts
 from conftest import uid
 
 
@@ -46,6 +46,10 @@ def keypress(grid, key):
 @pytest.fixture
 def chicago(root, client, tmp_path):
     keys = example(client)
+    yield from connected(root, client, tmp_path, keys)
+
+
+def connected(root, client, tmp_path, keys):
     directory = client.store.directory
     client.store.close()
     places = Locations(directory, tmp_path/'selection.json')
@@ -334,4 +338,273 @@ def test_connected_scroll_and_header_alignment(chicago):
     g.scroll('moveto', '1')
     click(g, next(k for k, r in g.by_id.items() if r.label.text == 'Bench test'), 1)
     assert g.selected.gap == 25
+    g.scroll('moveto', '0')
+    assert g.selected and not g.visible_day()
+    assert s.reconciliation_manual_action()
+    assert s.polr_task_control.current() == -1 and not s.polr_tokens
+    assert s.defer_polr()
+    pump(app.root, lambda: s.reconciliation_current)
+    assert s.close() and not app.root.errors
+
+
+@pytest.mark.parametrize('first', [1, 2], ids=['pair', 'third'])
+def test_duplicate_selection_and_explicit_confirmation(ordinary, tmp_path, monkeypatch, first):
+    app, _, _ = ordinary
+    p = project(app, name='Machine')
+    keys = [task(app, p, name='Debug') for _ in range(3)]
+    for k, minutes in zip(keys, (15, 30, 45)):
+        submit(app, 'add_date_only_work', task_id=k, entry_id=uid(), work_date='2026-10-19',
+               duration_text=f'0:{minutes}', comment='Recorded')
+    s = sheet(app)
+    s.scope.set('Selected tasks')
+    app.root.update()
+    assert [s.tasks.item(k, 'text') for k in keys] == ['Debug [1]', 'Debug [2]', 'Debug [3]']
+    selected = keys[first:]
+    s.tasks.selection_set(*selected)
+    app.root.update()
+    assert s.refresh_preview()
+    pump(app.root, lambda: s.current)
+    for k in selected:
+        row = s.sheet_grid.by_id[k]
+        assert (row.label.text, row.amount.quarters) == (s.tasks.item(k, 'text'), keys.index(k)+1)
+    assert set(s.sheet_grid.by_id) == set(selected)
+    assert all(k not in str(s.candidate.content()) for k in keys[:first])
+    prefix = 'duplicate' if first == 1 else 'third'
+    click(s.sheet_grid, keys[2], 1)
+    s.tasks.see(keys[2])
+    capture(s.window, prefix + '-selection')
+    assert s.open_reconciliation()
+    pump(app.root, lambda: s.reconciliation_current)
+    g = s.recon_grid
+    g.toggle.invoke()
+    app.root.update()
+    assert set(g.by_id) == set(selected)
+    for i in range(first, 3):
+        assert g.by_id[keys[i]].label.text == s.reconciliation_tasks.item(keys[i], 'text') == f'Debug [{i+1}]'
+        assert g.by_id[keys[i]].days[1].quarters == i+1
+    click(g, keys[2], 1, 1)
+    s.reconciliation_tasks.see(keys[2])
+    capture(s.window, prefix + '-reconciliation')
+    s.reconciliation_manual.invoke()
+    pump(app.root, lambda: s.polr_ready)
+    assert s.polr_task.get() == 'Debug [3]' and s.polr_manual_key == (keys[2], '2026-10-19')
+    assert 'Debug [3]' in s.polr_detail.get('1.0', 'end')
+    assert 'Current value reviewed' in s.polr_status.cget('text')
+    assert s.polr_detail.xview() == (0.0, 1.0)
+    capture(s.window, prefix + '-manual')
+    s.polr_date.set('2026-10-20')
+    assert not s.polr_detail.get('1.0', 'end-1c') and not s.polr_manual_key
+    assert not s.polr_ready and not s.confirm_polr()
+    assert s.defer_polr()
+    pump(app.root, lambda: s.reconciliation_current)
+    assert s.show_timesheet()
+    target = tmp_path/('Selected-Debug.txt' if first == 1 else 'Third-Debug.txt')
+    monkeypatch.setattr('chronicle.timesheet_window.filedialog.asksaveasfilename', lambda **kw: str(target))
+    assert s.save()
+    pump(app.root, lambda: app._timesheet_attempt and app._timesheet_attempt.saved_path)
+    settled(app)
+    assert target.read_bytes() == s.candidate.report_utf8
+    text = target.read_text(encoding='utf-8')
+    for i in range(3):
+        assert text.count(f'Debug [{i+1}]') == (2 if i >= first else 0)
+    if 'CHRONICLE_CAPTURE' in os.environ:
+        (Path(os.environ['CHRONICLE_CAPTURE'])/target.name).write_bytes(target.read_bytes())
+    assert s.review_polr()
+    pump(app.root, lambda: s.polr_ready)
+    for handle in s.polr_tree.get_children():
+        row = s.polr_mapping[handle]
+        assert s.polr_tree.set(handle, 'task') == f"Debug [{keys.index(row['task_id'])+1}]"
+    capture(s.window, prefix + '-saved')
+    assert s.polr_selected == {(k, '2026-10-19') for k in selected}
+    if first == 1:
+        assert s.toggle_polr_cell((keys[1], '2026-10-19'))
+    assert s.polr_selected == {(keys[2], '2026-10-19')}
+    assert s.confirm_polr()
+    batch = app.pending.args()['batch_id']
+    pump(app.root, lambda: app.pending is None and s._polr_completed and not s.polr_tokens)
+    assert batch in s.polr_status.cget('text') and not s.confirm_polr()
+    import sqlite3
+    file = Path(app.worker.directory)/'chronicle.sqlite3'
+    db = sqlite3.connect(file.as_uri()+'?mode=ro', uri=True)
+    try:
+        assert db.execute('SELECT task_id,work_date,confirmed_quarters,batch_id FROM polr_confirmation_cells').fetchall() == [
+            (keys[2], '2026-10-19', 3, batch)]
+    finally:
+        db.close()
+    assert s.defer_polr() and s.close() and not app.root.errors
+
+
+@pytest.mark.parametrize('cause', ['period', 'tasks', 'pending', 'error'])
+def test_no_stale_manual_prefill(chicago, cause):
+    app, keys = chicago
+    s = sheet(app)
+    assert s.open_reconciliation()
+    pump(app.root, lambda: s.reconciliation_current)
+    before = facts(app)
+    g = s.recon_grid
+    click(g, keys['Bench test'], 1, 1)
+    pair = g.selection
+    assert pair == (keys['Bench test'], '2026-10-20')
+    old = s.reconciliation_result
+    if cause == 'period':
+        s.reconciliation_period.set('Last week')
+    elif cause == 'tasks':
+        s.reconciliation_scope.set('Selected tasks')
+        s.reconciliation_tasks.selection_set(keys['Debug'])
+        app.root.update()
+    else:
+        assert s.refresh_reconciliation()
+        token = s.reconciliation_token
+        if cause == 'error':
+            s.receive_reconciliation(token, Outcome('unavailable', error=ValueError('Refused read')))
+    assert not s.reconciliation_current and not s.copy_suggested()
+    if cause == 'pending':
+        assert s.reconciliation_manual_action()
+    else:
+        s.reconciliation_manual.invoke()
+    assert s.mode == 'confirmation_manual'
+    assert not s.polr_tokens and not s.polr_ready and not s.polr_context
+    assert s.polr_task_control.current() == -1 and s.polr_date.get() != pair[1]
+    assert not s.confirm_polr()
+    if cause in ('pending', 'error'):
+        s.receive_reconciliation(token, old)
+        assert s.mode == 'confirmation_manual' and not s.polr_ready
+    assert s.defer_polr()
+    pump(app.root, lambda: s.reconciliation_current)
+    assert s.reconciliation_applied['period'] == 'this_week'
+    assert s.reconciliation_applied['scope_kind'] == 'all'
+    if cause == 'period':
+        assert s.reconciliation_period.get() == 'Last week'
+    if cause == 'tasks':
+        assert s.reconciliation_tasks.selection() == (keys['Debug'],)
+    assert g.selection == pair and facts(app) == before
+    assert s.close()
+    assert [str(e) for e in app.root.errors] == (['Refused read'] if cause == 'error' else [])
+
+
+def placeholder_events(grid):
+    c = grid.canvas
+    c.focus_set()
+    grid.update()
+    for y in (3, c.winfo_height()//2):
+        c.event_generate('<Button-1>', x=90, y=y)
+    for key in ('Up', 'Down', 'Left', 'Right', 'space', 'Return'):
+        keypress(grid, key)
+    c.event_generate('<MouseWheel>', delta=-120)
+    c.event_generate('<Button-4>')
+    grid.scroll('moveto', '1')
+    grid.pan_cells('scroll', '1', 'pages')
+    grid.pan_names('moveto', '0.5')
+    grid.update()
+    assert not grid.selection and grid.selected is None and not grid.cursor
+
+
+def test_native_placeholders_and_recovery(ordinary):
+    app, _, _ = ordinary
+    s = sheet(app)
+    s.window.clipboard_clear()
+    s.window.clipboard_append('unchanged')
+    before = facts(app)
+    g = s.sheet_grid
+    placeholder_events(g)
+    assert not app.root.errors
+    assert s.refresh_preview()
+    s.receive_preview(s.preview_token, Outcome('unavailable', error=ValueError('Refused preview')))
+    placeholder_events(g)
+    assert s.refresh_preview()
+    pump(app.root, lambda: s.current)
+    assert not g.page.rows
+    placeholder_events(g)
+    assert s.new_preview()
+    placeholder_events(g)
+    assert s.open_reconciliation()
+    s.receive_reconciliation(s.reconciliation_token, Outcome('unavailable', error=ValueError('Refused first read')))
+    placeholder_events(s.recon_grid)
+    assert s.refresh_reconciliation()
+    pump(app.root, lambda: s.reconciliation_current)
+    assert not s.recon_grid.page.rows
+    placeholder_events(s.recon_grid)
+    assert not s.copy_suggested() and s.window.clipboard_get() == 'unchanged' and facts(app) == before
+    assert s.close()
+    assert [str(e) for e in app.root.errors] == ['Refused preview', 'Refused first read']
+
+
+def test_failed_grid_install_invalidates_lookup_and_recovers(ordinary, monkeypatch):
+    app, _, _ = ordinary
+    k = task(app, project(app))
+    submit(app, 'add_date_only_work', task_id=k, entry_id=uid(), work_date='2026-10-19',
+           duration_text='0:30', comment='Recorded')
+    s = sheet(app)
+    assert s.open_reconciliation()
+    pump(app.root, lambda: s.reconciliation_current)
+    g = s.recon_grid
+    click(g, k, 1)
+    before = facts(app)
+    with monkeypatch.context() as patch:
+        def refuse():
+            raise ValueError('Refused layout')
+        patch.setattr(g, '_measure', refuse)
+        assert s.refresh_reconciliation()
+        pump(app.root, lambda: not s.reconciliation_token)
+    assert not s.reconciliation_current and not g.pages and not g.by_id and not g.positions
+    assert not g.detail.cget('text') and not s.copy_suggested()
+    placeholder_events(g)
+    assert s.refresh_reconciliation()
+    pump(app.root, lambda: s.reconciliation_current)
+    for lane in (0, 1):
+        click(g, k, 1, lane)
+        assert g.selected.task_id == k and g.selected.date == '2026-10-19'
+    assert facts(app) == before and s.close()
+    assert [str(e) for e in app.root.errors] == ['Refused layout']
+
+
+@pytest.fixture
+def renamed(root, client, tmp_path):
+    h = client
+    h.send('set_week_start', week_start=0, expected_week_start=6)
+    p = h.project(name='Machine')
+    q = h.project(name='Workshop')
+    _, _, k = [h.task(p, name='Debug') for _ in range(3)]
+    h.dated(k, '0:45')
+    saved = h.export(k)
+    h.manual(k, 2)
+    h.send('move_task_branch', **h.move_args(k, q))
+    h.send('rename_task', task_id=k, expected_version=2, name='Rework')
+    yield from connected(root, client, tmp_path, (k, saved))
+
+
+def test_source_and_comparison_distinguish_renamed_branch(renamed):
+    app, (k, saved) = renamed
+    s = sheet(app)
+    assert s.saved_reports()
+    pump(app.root, lambda: s.saved_ready)
+    s.saved_list.selection_set(saved.export_id)
+    assert s.load_saved()
+    pump(app.root, lambda: s.mode == 'preview' and s.candidate is not None)
+    assert s.sheet_grid.by_id[k].label.text == 'Debug [3]' and s.task_names[k] == 'Rework'
+    assert s.review_polr()
+    pump(app.root, lambda: s.polr_ready)
+    pair = (k, '2026-10-19')
+    assert pair in s.polr_acks and not s.polr_acks[pair][0].get()
+    row, = s.polr_tree.get_children()
+
+    def both(text):
+        assert k not in text
+        for part in ('Machine', 'Debug [3]', 'Rework', 'Workshop'):
+            assert part in text
+
+    both(s.polr_tree.set(row, 'task'))
+    both(s.polr_acks[pair][1].cget('text'))
+    capture(s.window, 'renamed-review')
+    assert s.defer_polr() and s.open_reconciliation(compare=True)
+    pump(app.root, lambda: s.reconciliation_current)
+    g = s.recon_grid
+    click(g, k, g.page.dates.index(pair[1]))
+    for differences in (False, True):
+        s._details(differences)
+        both(s.explanation.get('1.0', 'end'))
+    assert s.show_timesheet() and s.new_preview()
+    for grid in (s.sheet_grid, g):
+        assert not grid.by_id and not grid.detail.cget('text')
+        placeholder_events(grid)
     assert s.close() and not app.root.errors

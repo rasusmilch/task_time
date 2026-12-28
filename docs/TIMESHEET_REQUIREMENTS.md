@@ -92,7 +92,11 @@ Only explicit Preview enables Save. Input changes invalidate that readiness.
 
 Use the same expanded nested project and task order in both grids and the file.
 Projects precede tasks among siblings, then creation instant and stable identity
-break ties. Disambiguate duplicate siblings locally before filtering. Show each
+break ties. Reserve literal names and number duplicate projects and tasks in
+the full catalog before selection, including archived siblings. Carry those
+labels through the pickers, grids, filters, log, changes and confirmations.
+Use named ancestors to distinguish branches outside the tree. Show the saved
+identity alongside a changed current name or location in reviews. Show each
 connecting ancestor once. A task row owns only its direct work, even if it now
 has children. Include archived work and retain the complete selected scope for
 validation. The nested Selected picker selects individual tasks only.
@@ -104,6 +108,12 @@ Needs review retains whole in-range task weeks with unresolved cells or comparis
 issues. Keep unfiltered top counts and totals. The filtered footer sums retained
 direct rows once, even when collapsed. Row focus never implies a day. Reveal zero
 source rows on demand without losing checked rows or required acknowledgements.
+
+An empty or failed grid has no actionable selection. Manual confirmation can
+start independently. Prefill only a visible, explicitly selected task/day in
+the current applied observation for this window and dataset. Edits, pending
+reads and failed reads invalidate that shortcut. Preserve the applied position
+and drafts for Return. Always require prior review and explicit confirmation.
 
 View export text shows the whole frozen document with local sessions, notes and
 change history. Disclose the sensitive content near Save. Keep primary tables and

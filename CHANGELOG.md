@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep project and task labels stable across weekly selection, text export
+  and confirmation. Show changed names and locations in saved reviews.
+  Reject damaged weekly evidence before file recovery. Prevent stale manual
+  prefill and clear canvas actions until a weekly page is ready.
+
 - Align Timesheet and Reconciliation in weekly task grids. Add individual task
   selection, review filtering, daily comparisons and exact text inspection.
   Include local sessions, notes and scoped change history in one frozen UTF-8

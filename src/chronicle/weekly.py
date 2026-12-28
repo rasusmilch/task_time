@@ -1,6 +1,6 @@
 """Immutable, identity-based presentation shared by the two grids and the file."""
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from .hierarchy import ProjectForest, task_paths
@@ -18,6 +18,8 @@ class Node:
     parent_id: str | None
     name: str
     created_utc_us: int
+    display_ordinal: int | None = None
+    qualify: bool = False
 
     @property
     def key(self):
@@ -55,7 +57,7 @@ def hierarchy(tasks, projects, ids=None):
             children.setdefault(node.key, [])
     for group in children.values():
         group.sort(key=lambda k: (k[0], nodes[k].created_utc_us, k[1]))
-    ordered = tuple(nodes[key] for key in installation_order(children))
+    ordered = tuple(_assign(tuple(nodes[key] for key in installation_order(children))))
     return ordered if ids is None else connecting(ordered, ids)
 
 
@@ -66,29 +68,103 @@ class Label:
     text: str
 
 
+def _assign(nodes, *, reserve_literals=True):
+    """Number in presentation order, once, while every sibling is present."""
+    def group(n):
+        # A project and a task can both be parents under the same project.
+        return (n.parent, n.name) if reserve_literals else (n.parent, n.kind, n.name)
+
+    counts = Counter(map(group, nodes))
+    reserved = defaultdict(set)
+    branches = defaultdict(set)
+    assigned = []
+    for n in nodes:
+        if reserve_literals:
+            reserved[n.parent].add(n.name)
+        if n.kind == 'task':
+            branches[n.name].add(n.parent)
+    last = Counter()
+    for n in nodes:
+        key = group(n)
+        ordinal = 0
+        if counts[key] > 1:
+            ordinal = last[key] + 1
+            while f'{n.name} [{ordinal}]' in reserved[n.parent]:
+                ordinal += 1
+            last[key] = ordinal
+            if reserve_literals:
+                reserved[n.parent].add(f'{n.name} [{ordinal}]')
+        text = f'{n.name} [{ordinal}]' if ordinal else n.name
+        assigned.append((n, ordinal, text))
+        if n.kind == 'task':
+            branches[text].add(n.parent)
+    for n, ordinal, text in assigned:
+        qualify = n.kind == 'task' and (len(branches[n.name]) > 1 or len(branches[text]) > 1)
+        yield replace(n, display_ordinal=ordinal, qualify=qualify)
+
+
 def labels(nodes):
-    counts = Counter((n.parent, n.kind, n.name) for n in nodes)
-    seen = Counter()
+    # The first weekly receipts recorded only their scoped tree. Preserve its
+    # original numbering, including its treatment of literal suffixes.
+    if nodes and nodes[0].display_ordinal is None:
+        nodes = _assign(nodes, reserve_literals=False)
     result = {}
     for n in nodes:
-        key = n.parent, n.kind, n.name
-        seen[key] += 1
-        suffix = f' [{seen[key]}]' if counts[key] > 1 else ''
+        suffix = f' [{n.display_ordinal}]' if n.display_ordinal else ''
         depth = result[n.parent].depth + 1 if n.parent else 0
         result[n.key] = Label(n, depth, n.name + suffix)
     return result
 
 
-def standalone_names(nodes):
-    """For reviews without a tree, number remaining collisions in tree order."""
-    names = {x.node.identity: x.text for x in labels(nodes).values() if x.node.kind == 'task'}
-    count = Counter(names.values())
-    seen = Counter()
-    for key, text in names.items():
-        seen[text] += 1
-        if count[text] > 1:
-            names[key] = f'{text} ({seen[text]})'
-    return names
+def frozen_nodes_agree(saved, observed, *, retired):
+    """Compare the registration prefix with the protected, scoped tree."""
+    if saved == observed:
+        return True
+    if not saved or len(saved) != len(observed):
+        return False
+    original = saved[0].display_ordinal is None
+    if not original and not retired:
+        return False
+    # Earlier weekly requests froze just the raw tree. Delete can also retire
+    # administrative receipts for unused, unprotected siblings. In both cases
+    # every raw node field and its position must still match.
+    previous = {}
+    literals = {(n.parent, n.name) for n in observed}
+    for old, n in zip(saved, observed):
+        if old != replace(n, display_ordinal=old.display_ordinal, qualify=old.qualify):
+            return False
+        if not original:
+            # Losing siblings can only reduce the numbers still required.
+            k = n.parent, n.name
+            number = old.display_ordinal
+            if (number < n.display_ordinal or number <= previous.get(k, -1)
+                    or (number and (n.parent, f'{n.name} [{number}]') in literals)):
+                return False
+            previous[k] = number
+    return True
+
+
+def standalone_names(nodes, *, context=False):
+    """Use the actual frozen ancestry where a tree is not visible."""
+    tree = labels(nodes)
+    tasks = [label for label in tree.values() if label.node.kind == 'task']
+    counts = Counter(label.text for label in tasks)
+    result = {}
+    for label in tasks:
+        n = label.node
+        text = label.text
+        if context or n.qualify or counts[text] > 1:
+            parents = []
+            parent = n.parent
+            while parent:
+                ancestor = tree[parent]
+                parents.append(ancestor.text)
+                parent = ancestor.node.parent
+            text += '  (in ' + ' under '.join(parents) + ')'
+            if nodes[0].display_ordinal is None and counts[label.text] > 1 and n.name != label.text:
+                text += f'  (named {n.name})'
+        result[n.identity] = text
+    return result
 
 
 @dataclass(frozen=True)

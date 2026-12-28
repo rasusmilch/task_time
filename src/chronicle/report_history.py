@@ -27,16 +27,27 @@ class ReportContext:
     references: tuple[WorkRef, ...]
 
 
-def decode_context(value):
+def decode_context(value, *, committed):
     if type(value) is not dict or set(value) != {'nodes', 'references'}:
         raise ValueError('Missing report context')
 
     def records(key, cls):
         if type(value[key]) is not list:
             raise ValueError('Invalid report context array')
+        fields = set(cls.__dataclass_fields__)
+        # Only a complete, previously committed unnumbered tree may omit
+        # both display fields. Mixed shapes and explicit nulls are invalid.
+        if cls is Node and committed and value[key] and isinstance(value[key][0], dict):
+            original = fields - {'display_ordinal', 'qualify'}
+            if set(value[key][0]) == original:
+                fields = original
         for row in value[key]:
-            if type(row) is not dict or set(row) != set(cls.__dataclass_fields__):
+            if type(row) is not dict or set(row) != fields:
                 raise ValueError('Invalid report context record')
+            if 'display_ordinal' in fields:
+                integer(row['display_ordinal'], 'Display ordinal', 0, 2**63-1)
+                if type(row['qualify']) is not bool or (row['qualify'] and row['kind'] != 'task'):
+                    raise ValueError('Invalid task qualifier')
             yield cls(**row)
 
     nodes = tuple(records('nodes', Node))

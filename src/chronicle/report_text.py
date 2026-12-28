@@ -243,7 +243,7 @@ def render(candidate, entries, portions, changes):
 
     def headings(task):
         label = names['task', task]
-        if counts[label.text] == 1:
+        if counts[label.text] == 1 and not label.node.qualify:
             return
         ancestors = []
         while label.node.parent:

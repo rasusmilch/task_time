@@ -11,6 +11,7 @@ from chronicle.sqlite_store import SQLiteStore
 
 @pytest.mark.parametrize('damage', [
     'missing context', 'missing ancestor', 'fake name', 'creation', 'version', 'source',
+    'ordinal', 'bool ordinal', 'qualifier', 'lost labels', 'partial labels',
     'missing work', 'bool', 'forged note', 'fake log', 'scope', 'basis', 'date',
 ])
 def test_fabricated_request_is_atomic(client, damage):
@@ -23,6 +24,15 @@ def test_fabricated_request_is_atomic(client, damage):
     refs = data['report_context']['references']
     if damage == 'missing context':
         del data['report_context']
+    elif damage == 'ordinal':
+        nodes[-1]['display_ordinal'] = 4
+    elif damage == 'bool ordinal':
+        nodes[-1]['display_ordinal'] = False
+    elif damage == 'qualifier':
+        nodes[-1]['qualify'] = True
+    elif damage in ('lost labels', 'partial labels'):
+        for node in nodes if damage == 'lost labels' else nodes[:1]:
+            del node['display_ordinal'], node['qualify']
     elif damage == 'missing ancestor':
         del nodes[0]
         nodes[0].update(parent_id=None, parent_kind=None)
@@ -125,7 +135,7 @@ def change_receipt(h, request_id, edit):
         conn.execute(sql)
 
 
-@pytest.mark.parametrize('field', ['nodes', 'references'])
+@pytest.mark.parametrize('field', ['nodes', 'references', 'ordinal', 'qualifier'])
 def test_committed_receipt_cannot_prove_itself(client, field):
     h = client
     k = h.task(h.project(h.project()))
@@ -133,7 +143,11 @@ def test_committed_receipt_cannot_prove_itself(client, field):
     c = h.preview(k)
     req, _ = h.send('register_timesheet_export', candidate=c.content())
     def damage(data):
-        if field == 'nodes':
+        if field == 'ordinal':
+            data['report_context']['nodes'][-1]['display_ordinal'] = 2
+        elif field == 'qualifier':
+            data['report_context']['nodes'][-1]['qualify'] = True
+        elif field == 'nodes':
             data['report_context']['nodes'][0]['name'] = 'Not historical'
         else:
             data['report_context']['references'][0]['request_id'] = uid()
@@ -142,18 +156,102 @@ def test_committed_receipt_cannot_prove_itself(client, field):
         h.service.read_registered_timesheet_export(c.export_id)
 
 
-def test_precontext_committed_bytes_never_rerender(client, monkeypatch):
+@pytest.mark.parametrize('era,commit', [
+    ('parent', '2a5e96e216dab8fe45b706f956afbc2a420d3ab0'),
+    ('reviewed', '6c3dd7f9b0bff55419de5247b69a6f9da4c97a23'),
+])
+def test_genuine_registered_observations(tmp_path, monkeypatch, era, commit):
+    """Rows captured after real Client.export calls at each fixture's exact commit."""
+    from pathlib import Path
+    fixture = json.loads((Path(__file__).parent/'fixtures'/f'{era}-export.json').read_text(encoding='utf-8'))
+    assert fixture['commit'] == commit
+    path = tmp_path/'observed'
+    with monkeypatch.context() as patch:
+        patch.setattr('chronicle.sqlite_store.uuid4', lambda: fixture['dataset_id'])
+        db = SQLiteStore(path, create=True, timezone='America/Chicago')
+    # Install the recorded facts in a disposable current store, with all guards intact.
+    try:
+        db.connection.execute('BEGIN')
+        for table, rows in fixture['tables'].items():
+            for row in rows:
+                values = [v.encode() if k in ('report_utf8', 'request_bytes', 'result_bytes') else v
+                          for k, v in row.items()]
+                db.connection.execute(f"INSERT INTO {table} ({','.join(row)}) VALUES ({','.join('?'*len(row))})",
+                                      values)
+        db.connection.commit()
+    finally:
+        db.close()
+    monkeypatch.setattr('chronicle.timesheet.render', lambda *a: pytest.fail('No committed rendering'))
+    expected, = fixture['tables']['timesheet_exports']
+    receipt = fixture['tables']['committed_requests'][-1]
+    original = json.loads(receipt['request_bytes'])['arguments']['candidate']
+    db = SQLiteStore(path)
+    try:
+        h = Client(db)
+        before = h.facts()
+        c = h.service.read_registered_timesheet_export(expected['export_id'])
+        assert c.content() == original and c.report_utf8 == expected['report_utf8'].encode()
+        assert len(c.cells) == 2 and c.cells[0].suggested_quarters == 1
+        if era == 'parent':
+            assert c.report_context is None and c.weeks() == ()
+        else:
+            # The original second sibling was displayed without a suffix in this Selected report.
+            assert c.weeks()[0].rows[-1].label.text == 'Debug'
+        out = tmp_path/'copy.txt'
+        assert h.service.materialize_registered_timesheet_export(c.export_id, out).verified
+        assert out.read_bytes() == c.report_utf8 and h.facts() == before
+        assert h.service.read_polr_confirmation_proposal(c.export_id)['selected_keys']
+        monkeypatch.undo()
+        h.send('register_timesheet_export', expect='rejected', candidate=dict(original, export_id=uid()))
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize('damage', ['missing', 'null', 'empty', 'references', 'nodes'])
+def test_redesigned_report_requires_context_on_every_read(client, tmp_path, damage):
     h = client
-    k = h.task(h.project())
+    project = h.project()
+    k = h.task(project)
     h.dated(k)
     c = h.preview(k)
     req, _ = h.send('register_timesheet_export', candidate=c.content())
-    change_receipt(h, req.request_id, lambda data: data.pop('report_context'))
-    monkeypatch.setattr('chronicle.timesheet.render', lambda *a: pytest.fail('No committed rendering'))
-    read = h.service.read_registered_timesheet_export(c.export_id)
-    assert read.report_context is None and read.weeks() == ()
-    assert read.report_utf8 == c.report_utf8 and read.cells == c.cells
-    h.send('register_timesheet_export', expect='rejected', candidate=dict(read.content(), export_id=uid()))
+
+    def strip(data):
+        if damage == 'missing':
+            del data['report_context']
+        elif damage in ('null', 'empty'):
+            data['report_context'] = None if damage == 'null' else {}
+        else:
+            data['report_context'][damage].clear()
+
+    change_receipt(h, req.request_id, strip)
+    path = h.store.directory
+    output = tmp_path/'must-not-exist.txt'
+    for action in (lambda: h.service.read_registered_timesheet_export(c.export_id),
+                   lambda: h.service.read_delete_preview('project', project),
+                   lambda: h.service.read_polr_confirmation_proposal(c.export_id),
+                   lambda: h.service.read_polr_reconciliation(cutoff_utc_us=h.now, source_export_id=c.export_id),
+                   lambda: h.service.materialize_registered_timesheet_export(c.export_id, output)):
+        with pytest.raises(ValueError):
+            action()
+    assert not output.exists()
+    assert h.store.connection.execute('SELECT report_utf8 FROM timesheet_exports').fetchone()[0] == c.report_utf8
+    h.store.close()
+    with pytest.raises(ValueError):
+        SQLiteStore(path).close()
+
+
+def test_context_free_header_requires_both_exact_lines(client):
+    from chronicle.timesheet import from_content
+    c = client.preview()
+    header = f'Chronicle Timesheet / POL-R\nReport ID: {c.export_id}\n'
+    for malformed in ('', header.rstrip(), header.replace(': ', ':'), header.replace('\n', '\r\n'),
+                      header.replace(c.export_id, uid()), 'prefix'+header, header.lower()):
+        value = c.content()
+        del value['report_context']
+        value.update(report_text=malformed, report_sha256=hashlib.sha256(malformed.encode()).hexdigest())
+        with pytest.raises(ValueError):
+            from_content(value, committed=True)
 
 
 def test_comparison_only_and_confirmation_only_days_and_prior_change(client):

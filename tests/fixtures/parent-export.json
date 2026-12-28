@@ -1,0 +1,202 @@
+{
+  "commit": "2a5e96e216dab8fe45b706f956afbc2a420d3ab0",
+  "dataset_id": "88169cf6-c4c5-4fad-bfa3-c685acc5f2cc",
+  "tables": {
+    "projects": [
+      {
+        "project_id": "4bf2d41b-2520-426c-a2b1-c3e94878ace0",
+        "name": "Enclosure",
+        "parent_project_id": null,
+        "version": 1,
+        "is_archived": 0,
+        "archived_at_utc_us": null,
+        "created_request_id": "28ddb500-f4ac-44c7-a81b-91cf36ec3552",
+        "created_utc_us": 1792422001000000,
+        "updated_utc_us": 1792422001000000
+      }
+    ],
+    "tasks": [
+      {
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "project_id": "4bf2d41b-2520-426c-a2b1-c3e94878ace0",
+        "parent_task_id": null,
+        "name": "Design review",
+        "version": 1,
+        "is_archived": 0,
+        "archived_at_utc_us": null,
+        "created_request_id": "06482f3d-3549-454e-b603-e77b5cdab7d7",
+        "created_utc_us": 1792422002000000,
+        "updated_utc_us": 1792422002000000
+      }
+    ],
+    "work_entries": [
+      {
+        "entry_id": "151bdbb8-e6e7-4a8d-95a3-b3f8a3d3f67b",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "kind": "date_only",
+        "original_start_utc_us": null,
+        "current_revision": 1,
+        "created_request_id": "e1058e55-c987-4f92-867c-90a8c14ad5aa"
+      }
+    ],
+    "work_revisions": [
+      {
+        "entry_id": "151bdbb8-e6e7-4a8d-95a3-b3f8a3d3f67b",
+        "revision": 1,
+        "kind": "date_only",
+        "start_utc_us": null,
+        "stop_utc_us": null,
+        "work_date": "2026-10-19",
+        "duration_us": 900000000,
+        "is_deleted": 0,
+        "comment": "Reviewed work",
+        "audit_utc_us": 1792422003000000,
+        "request_id": "e1058e55-c987-4f92-867c-90a8c14ad5aa"
+      }
+    ],
+    "timesheet_export_tasks": [
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "name": "Design review",
+        "project_id": "4bf2d41b-2520-426c-a2b1-c3e94878ace0",
+        "project_name": "Enclosure",
+        "is_deleted": 0,
+        "ordinal": 0
+      }
+    ],
+    "timesheet_export_week_basis": [
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-18",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-19",
+        "actual_us": 900000000,
+        "suggested_quarters": 1
+      },
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-20",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-21",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-22",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-23",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-24",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      }
+    ],
+    "timesheet_export_cells": [
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "work_date": "2026-10-19",
+        "week_start_date": "2026-10-18",
+        "actual_us": 900000000,
+        "actual_hundredths": 25,
+        "suggested_quarters": 1
+      },
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "task_id": "04af0ecd-5501-43d9-815b-1422a1d6d7ca",
+        "work_date": "2026-10-20",
+        "week_start_date": "2026-10-18",
+        "actual_us": 0,
+        "actual_hundredths": 0,
+        "suggested_quarters": 0
+      }
+    ],
+    "timesheet_exports": [
+      {
+        "export_id": "2ed9f5ad-991a-4d67-814a-77b4f757406d",
+        "created_request_id": "4e04c35e-c728-4fee-8b97-8633f09ef663",
+        "registered_utc_us": 1792422004000000,
+        "cutoff_utc_us": 1792422003000000,
+        "start_date": "2026-10-19",
+        "end_date": "2026-10-20",
+        "timezone": "America/Chicago",
+        "week_start": 6,
+        "scope_kind": "selected",
+        "selected_task_ids_json": "[\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\"]",
+        "preferred_destination": null,
+        "report_utf8": "Chronicle Timesheet / POL-R\nReport ID: 2ed9f5ad-991a-4d67-814a-77b4f757406d\nDates: 2026-10-19 to 2026-10-20 (inclusive)\nAs of UTC: 2026-10-19T15:00:03.000000+00:00\nTimezone: America/Chicago\nWeek starts: Sunday\nScope: Selected tasks\nStatus: Suggested values only; not confirmed with POL-R\nSuggested values are absolute replacements, not Delta. Current-week suggestions may change.\nPreview is not a submitted report or verified external record.\nActual HH:MM shows completed minutes; exact weekly microseconds retain residual precision.\n\nProject: Enclosure\nTask: Design review\nTask UUID: 04af0ecd-5501-43d9-815b-1422a1d6d7ca\nTask status: Active\nDate | Actual HH:MM | Actual decimal | Suggested POL-R\n2026-10-19 | 0:15 | 0.25 | 0.25\n2026-10-20 | 0:00 | 0.00 | 0.00\nFull week: 2026-10-18 to 2026-10-24\nExact weekly Actual: 0:15 (900000000 microseconds)\nPOL-R weekly target: 0.25\nExact upward adjustment: 0 microseconds\nDisplayed scope: partial week\n\nDisplayed Actual total: 0.25\nIn-scope Suggested POL-R total: 0.25\n",
+        "report_sha256": "78c4758c5de139c6b20dc277a7b001489987ec0c9c5cbc37414616b69b05345c"
+      }
+    ],
+    "committed_requests": [
+      {
+        "commit_seq": 1,
+        "request_id": "28ddb500-f4ac-44c7-a81b-91cf36ec3552",
+        "operation": "create_project",
+        "receipt_class": "administrative",
+        "request_bytes": "{\"action_utc_us\":1792422001000000,\"arguments\":{\"name\":\"Enclosure\",\"project_id\":\"4bf2d41b-2520-426c-a2b1-c3e94878ace0\"},\"dataset_id\":\"88169cf6-c4c5-4fad-bfa3-c685acc5f2cc\",\"format\":1,\"operation\":\"create_project\"}",
+        "result_bytes": "{\"project_id\":\"4bf2d41b-2520-426c-a2b1-c3e94878ace0\",\"version\":1}",
+        "action_utc_us": 1792422001000000
+      },
+      {
+        "commit_seq": 2,
+        "request_id": "06482f3d-3549-454e-b603-e77b5cdab7d7",
+        "operation": "create_task",
+        "receipt_class": "administrative",
+        "request_bytes": "{\"action_utc_us\":1792422002000000,\"arguments\":{\"expected_parent_version\":null,\"expected_project_version\":1,\"name\":\"Design review\",\"parent_task_id\":null,\"project_id\":\"4bf2d41b-2520-426c-a2b1-c3e94878ace0\",\"reviewed_destination_project_ancestry\":[{\"expected_version\":1,\"parent_project_id\":null,\"project_id\":\"4bf2d41b-2520-426c-a2b1-c3e94878ace0\"}],\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\"},\"dataset_id\":\"88169cf6-c4c5-4fad-bfa3-c685acc5f2cc\",\"format\":1,\"operation\":\"create_task\"}",
+        "result_bytes": "{\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"version\":1}",
+        "action_utc_us": 1792422002000000
+      },
+      {
+        "commit_seq": 3,
+        "request_id": "e1058e55-c987-4f92-867c-90a8c14ad5aa",
+        "operation": "add_date_only_work",
+        "receipt_class": "protected",
+        "request_bytes": "{\"action_utc_us\":1792422003000000,\"arguments\":{\"comment\":\"Reviewed work\",\"duration_text\":\"0:15\",\"entry_id\":\"151bdbb8-e6e7-4a8d-95a3-b3f8a3d3f67b\",\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"work_date\":\"2026-10-19\"},\"dataset_id\":\"88169cf6-c4c5-4fad-bfa3-c685acc5f2cc\",\"format\":1,\"operation\":\"add_date_only_work\"}",
+        "result_bytes": "{\"entry_id\":\"151bdbb8-e6e7-4a8d-95a3-b3f8a3d3f67b\",\"revision\":1}",
+        "action_utc_us": 1792422003000000
+      },
+      {
+        "commit_seq": 4,
+        "request_id": "4e04c35e-c728-4fee-8b97-8633f09ef663",
+        "operation": "register_timesheet_export",
+        "receipt_class": "protected",
+        "request_bytes": "{\"action_utc_us\":1792422004000000,\"arguments\":{\"candidate\":{\"basis\":[{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-18\"},{\"actual_us\":900000000,\"suggested_quarters\":1,\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-19\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-20\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-21\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-22\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-23\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-24\"}],\"cells\":[{\"actual_hundredths\":25,\"actual_us\":900000000,\"suggested_quarters\":1,\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-19\"},{\"actual_hundredths\":0,\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-20\"}],\"cutoff_utc_us\":1792422003000000,\"dataset_id\":\"88169cf6-c4c5-4fad-bfa3-c685acc5f2cc\",\"end_date\":\"2026-10-20\",\"export_id\":\"2ed9f5ad-991a-4d67-814a-77b4f757406d\",\"preferred_destination\":null,\"report_sha256\":\"78c4758c5de139c6b20dc277a7b001489987ec0c9c5cbc37414616b69b05345c\",\"report_text\":\"Chronicle Timesheet / POL-R\\nReport ID: 2ed9f5ad-991a-4d67-814a-77b4f757406d\\nDates: 2026-10-19 to 2026-10-20 (inclusive)\\nAs of UTC: 2026-10-19T15:00:03.000000+00:00\\nTimezone: America/Chicago\\nWeek starts: Sunday\\nScope: Selected tasks\\nStatus: Suggested values only; not confirmed with POL-R\\nSuggested values are absolute replacements, not Delta. Current-week suggestions may change.\\nPreview is not a submitted report or verified external record.\\nActual HH:MM shows completed minutes; exact weekly microseconds retain residual precision.\\n\\nProject: Enclosure\\nTask: Design review\\nTask UUID: 04af0ecd-5501-43d9-815b-1422a1d6d7ca\\nTask status: Active\\nDate | Actual HH:MM | Actual decimal | Suggested POL-R\\n2026-10-19 | 0:15 | 0.25 | 0.25\\n2026-10-20 | 0:00 | 0.00 | 0.00\\nFull week: 2026-10-18 to 2026-10-24\\nExact weekly Actual: 0:15 (900000000 microseconds)\\nPOL-R weekly target: 0.25\\nExact upward adjustment: 0 microseconds\\nDisplayed scope: partial week\\n\\nDisplayed Actual total: 0.25\\nIn-scope Suggested POL-R total: 0.25\\n\",\"scope_kind\":\"selected\",\"selected_task_ids\":[\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\"],\"start_date\":\"2026-10-19\",\"tasks\":[{\"is_deleted\":false,\"name\":\"Design review\",\"ordinal\":0,\"project_id\":\"4bf2d41b-2520-426c-a2b1-c3e94878ace0\",\"project_name\":\"Enclosure\",\"task_id\":\"04af0ecd-5501-43d9-815b-1422a1d6d7ca\"}],\"timezone\":\"America/Chicago\",\"week_start\":6}},\"dataset_id\":\"88169cf6-c4c5-4fad-bfa3-c685acc5f2cc\",\"format\":1,\"operation\":\"register_timesheet_export\"}",
+        "result_bytes": "{\"export_id\":\"2ed9f5ad-991a-4d67-814a-77b4f757406d\",\"report_sha256\":\"78c4758c5de139c6b20dc277a7b001489987ec0c9c5cbc37414616b69b05345c\"}",
+        "action_utc_us": 1792422004000000
+      }
+    ]
+  }
+}

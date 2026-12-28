@@ -31,6 +31,16 @@ checks, uncertainty, corruption, restart and older committed schema-5 bytes.
 selection, navigation, actions and file output. On a dedicated X display, setting
 CHRONICLE_CAPTURE to a fresh external directory additionally captures native
 window pixels with test-only Pillow and saves a copy of the materialized file.
+Check both window sizes, duplicate selection, manual and saved review, stale
+reads, placeholder events and the exact Chicago export digest.
+
+The [pre-weekly](../tests/fixtures/parent-export.json) and
+[first weekly](../tests/fixtures/reviewed-export.json) observations came from
+real registrations at `2a5e96e216dab8fe45b706f956afbc2a420d3ab0` and
+`6c3dd7f9b0bff55419de5247b69a6f9da4c97a23` respectively. They retain the
+relevant typed rows and committed bytes from disposable stores. Load these
+unchanged facts with current guards and forbid rendering on recovery. Test
+stripped weekly context separately with guards restored before verification.
 
 [conftest.py](../tests/conftest.py) builds Requests over actual SQLiteStore and
 RuntimeService. It never implements a transaction coordinator or synthetic readiness.

@@ -97,7 +97,15 @@ calendar, direct amounts, daily coverage and optionally frozen comparison.
 [WeeklyGrid](../src/chronicle/weekly_grid.py) paints only the viewport. Header,
 footer and hit tests share measured coordinates. Expansion and review filtering
 are local state. The two panels exchange semantic identity, date and scroll
-anchors. The original scope and cutoff remain on the request.
+anchors. The original scope and cutoff remain on the request. A cleared or
+failed installation discards geometry, lookup tables, cursor and selection.
+Input needs a completed layout. The window checks the applied read, dataset,
+owner and visible selection separately from the position retained for Return.
+
+The projection assigns display ordinals and branch qualifiers over the full
+ordered observation before restricting it to the connecting tree. These fields
+are separate from user names and the canonical task order. Only the scoped tree
+is frozen. Standalone reviews derive ancestry from the corresponding tree.
 
 [Report history](../src/chronicle/report_history.py) joins immutable work,
 creation receipts, revisions and active-start changes in batches on the verified

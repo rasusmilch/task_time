@@ -87,6 +87,12 @@ Ctrl or Shift to select individual tasks, including archived tasks. A parent
 selects only its direct work. Projects open branches. After edits choose Preview
 again or Apply / Refresh in Reconciliation.
 
+Numbers in brackets distinguish siblings in the full list, including archived
+items. Selecting just the third Debug can therefore show Debug [3] on its own.
+Chronicle skips numbers already used in literal names. Check the parent names
+in a standalone review. If a saved task has moved or changed names, compare
+Saved and Now before acknowledging a replacement.
+
 Previous and Next page through the applied weeks. An em dash marks a day outside
 the requested range. Its work can influence full-week allocation. Only in-range
 days appear in totals and confirmation choices. A blank in Timesheet means no
@@ -106,6 +112,11 @@ Details shows precision, allocation and coverage. Copy Suggested copies the
 absolute decimal amount for one day. Manual confirmation can also select a
 task and date with no visible work. Compare saved report and All differences
 include a separate inspection of differences beyond the applied view.
+
+Manual confirmation prefills only a visible day selected in a current result.
+After an edit or while a read is pending or unavailable, choose the task, check
+the date and use Review current. Return restores the applied view and retains
+your draft. Use Apply / Refresh to run the draft.
 
 View export text shows all requested weeks followed by Actual work and Change
 history. Save includes recorded notes, corrections and relevant deletions.

@@ -131,6 +131,7 @@ class TimesheetWindow:
         self.calendar_area.grid(row=2, column=0, columnspan=7, sticky='w')
         self.tasks = self._task_picker(self.timesheet_panel, 1, self.selection_changed)
         self.task_names = {}
+        self.task_locations = {}
         self.context = ttk.Label(self.timesheet_panel, text='Preview shows a suggestion. Saving and confirming are separate actions.', wraplength=740)
         self.context.grid(row=2, column=0, sticky='ew', padx=8, pady=4)
         self.sheet_grid = WeeklyGrid(self.timesheet_panel, paired=False, changed=lambda: None)
@@ -247,7 +248,10 @@ class TimesheetWindow:
         self.context.configure(text=self._caption(candidate, status))
 
     def _capture_return(self):
-        return dict(mode=self.mode, dataset_id=self.owner.dataset_id, report_id=self.candidate.export_id if self.candidate else None, applied=deepcopy(self.reconciliation_applied), position=self.recon_grid.position())
+        return dict(mode=self.mode, dataset_id=self.owner.dataset_id,
+                    report_id=self.candidate.export_id if self.candidate else None,
+                    applied=deepcopy(self.reconciliation_applied),
+                    position=self.recon_grid.position() or self._recon_position)
 
     def _transition(self, mode, *, returning=False):
         if mode not in ('preview', 'saved', 'reconciliation', 'confirmation_history', 'confirmation_source', 'confirmation_manual'):
@@ -409,8 +413,8 @@ class TimesheetWindow:
             self.load_state = 'Previewed'
             self.controls()
         except Exception as exc:
-            self.sheet_grid.grid_remove()
-            self.report.master.grid_remove()
+            self.sheet_grid.clear()
+            self._show_text(False)
             return self.failure(exc)
 
     def receive_choices(self, token, value):
@@ -434,6 +438,7 @@ class TimesheetWindow:
                     raise ValueError('Live project context changed; refresh task choices')
             nodes = hierarchy(value['tasks'], value['projects'])
             self.task_names = standalone_names(nodes)
+            self.task_locations = standalone_names(nodes, context=True)
             archived = {t['task_id'] for t in value['tasks'] if t['effective_archived']}
             mapping = {n.key: ('project:' if n.kind == 'project' else '') + n.identity for n in nodes}
             face = tkfont.nametofont('TkDefaultFont', root=self.window)
@@ -772,6 +777,9 @@ class TimesheetWindow:
             self.report.delete('1.0', 'end')
             self.report.configure(state='disabled')
             self.sheet_grid.clear()
+            self.recon_grid.clear()
+            self._recon_position = self.reconciliation_result = None
+            self.explanation.master.grid_remove()
             self._show_text(False)
             self.context.configure(text='Not previewed. New Preview will create a separate report identity.')
             self.status.configure(text='')
@@ -929,6 +937,7 @@ class TimesheetWindow:
             self.polr_explanation.configure(text='Read-only immutable confirmation history. Select a batch to inspect its source, absolute values, reviewed priors and acknowledgements.')
         self.polr_confirm_button.configure(text='Confirm absolute amount' if manual else 'Confirm checked')
         self.polr_manual.grid() if manual else self.polr_manual.grid_remove()
+        self.polr_detail.configure(wrap='word' if manual else 'none')
         self.polr_table_holder.grid_remove() if manual else self.polr_table_holder.grid()
         self.polr_ack_holder.grid() if mode == 'confirmation_source' else self.polr_ack_holder.grid_remove()
         self.polr_panel.rowconfigure(2, weight=0 if manual else 3)
@@ -998,11 +1007,15 @@ class TimesheetWindow:
 
     def _manual_polr_dirty(self):
         if self.mode == 'confirmation_manual':
+            self.polr_manual_key = None
             self.polr_context = None
             self.polr_ready = False
             self.polr_tokens.pop('polr_manual', None)
             self.polr_tokens.pop('polr_day', None)
-            self.polr_status.configure(text='Task/date changed; Review current before confirming.')
+            self.polr_detail.configure(state='normal')
+            self.polr_detail.delete('1.0', 'end')
+            self.polr_detail.configure(state='disabled')
+            self.polr_status.configure(text='Choose a task and date, then review the current value.')
             self.polr_controls()
 
     def refresh_polr(self, *, after_commit=False):
@@ -1053,8 +1066,7 @@ class TimesheetWindow:
                 if self.mode != 'confirmation_source' or value['source_metadata']['dataset_id'] != self.owner.dataset_id or value['source_metadata']['export_id'] != self.polr_source_id:
                     raise ValueError('Confirmation review source changed')
                 source = self.owner._timesheet_attempt.candidate
-                self.source_names = (standalone_names(source.report_context.nodes) if source.report_context
-                                     else {t.task_id: f'{t.name} ({t.ordinal+1})' for t in source.tasks})
+                self.source_names = self._review_names(source)
                 self.polr_proposal = deepcopy(value)
                 self.polr_mapping = {f'p{i}': r for i, r in enumerate(value['reviewed_rows'])}
                 self.polr_selected = {(r['task_id'], r['work_date']) for r in value['selected_keys']}
@@ -1066,6 +1078,7 @@ class TimesheetWindow:
                 if self.mode != 'confirmation_manual' or (value['task_id'], value['work_date']) != self.polr_manual_key:
                     raise ValueError('Manual review task/date changed')
                 self.polr_context = deepcopy(value)
+                self.polr_status.configure(text='Current value reviewed. Enter the absolute hours to confirm.')
                 self.polr_ready = True
                 self.polr_stale = False
                 self._show_day_status(value)
@@ -1103,6 +1116,22 @@ class TimesheetWindow:
             self.polr_table_holder.grid_remove()
             self.polr_detail_holder.grid_remove()
             self.polr_failure(exc)
+
+    def _review_names(self, source):
+        """Pair frozen identities with their current location only when it differs."""
+        if source.report_context is None:
+            # These receipts only froze the direct project and task names.
+            names = {t.task_id: f'{t.name}  (in {t.project_name})' for t in source.tasks}
+            locations = names.copy()
+        else:
+            nodes = source.report_context.nodes
+            names = standalone_names(nodes)
+            locations = standalone_names(nodes, context=True)
+        for key, saved in locations.items():
+            current = self.task_locations.get(key)
+            if current and current != saved:
+                names[key] = f'Saved {saved}   ·   Now {current}'
+        return names
 
     def _render_polr_rows(self):
         from .polr_allocation import quarter_text
@@ -1173,7 +1202,10 @@ class TimesheetWindow:
             if k not in self.polr_selected or not row['requires_stale_acknowledgement']:
                 continue
             var = tk.BooleanVar(self.window, previous.get(k, False))
-            b = ttk.Checkbutton(self.polr_ack_frame, variable=var, text=f"Acknowledge replacing this newer confirmed value: {escaped(self.source_names[k[0]])} · {k[1]}   saved {quarter_text(row['suggested_quarters'])}, prior {quarter_text(row['prior_quarters'])}")
+            text = (f"{escaped(self.source_names[k[0]])} · {k[1]}\n"
+                    f"Acknowledge replacing this newer confirmed value   ·   "
+                    f"saved {quarter_text(row['suggested_quarters'])}, prior {quarter_text(row['prior_quarters'])}")
+            b = ttk.Checkbutton(self.polr_ack_frame, variable=var, text=text)
             b.grid(sticky='w')
             self.polr_acks[k] = (var, b)
 
@@ -1243,7 +1275,11 @@ class TimesheetWindow:
         adjustment = 'Unavailable' if c['full_week_adjustment_us'] is None else exact(c['full_week_adjustment_us'])
         actual = 'Unavailable' if c['actual_us'] is None else exact(c['actual_us']) + ' (' + decimal_text(c['actual_hundredths']) + ' h)'
         suggested = 'Unavailable' if c['suggested_quarters'] is None else quarter_text(c['suggested_quarters'])
-        self.polr_detail.insert('1.0', f"{escaped(self.task_names[c['task_id']])} · {c['work_date']} as of UTC {from_us(c['cutoff_utc_us']).isoformat()}\nActual: {actual}; Suggested: {suggested}; Confirmed: {confirmed}\nDaily Delta: {delta}; Suggested-entry gap: {gap}; full-week exact upward adjustment: {adjustment}. Differences may reflect weekly allocation.")
+        self.polr_detail.insert('1.0', (
+            f"{escaped(self.task_names[c['task_id']])} · {c['work_date']} as of UTC {from_us(c['cutoff_utc_us']).isoformat()}\n"
+            f"Actual {actual}    Suggested {suggested}    Confirmed {confirmed}\n"
+            f"Daily Delta {delta}    Suggested-entry gap {gap}\n"
+            f"Full-week exact upward adjustment {adjustment}. Differences may reflect weekly allocation."))
         if self._polr_completed and self._review_batch_id:
             self.polr_detail.insert('end', '\nCommitted confirmation ' + self._review_batch_id)
         self.polr_detail.configure(state='disabled')
@@ -1396,13 +1432,14 @@ class TimesheetWindow:
         grid = self.recon_grid
         page = grid.pages[grid.index]
         lines = []
+        comp = self.reconciliation_result['source_comparison']
+        names = self._review_names(self.owner._timesheet_attempt.candidate) if comp else {}
         if differences:
-            comp = self.reconciliation_result['source_comparison']
             lines.append(f"Saved {comp['start_date']} – {comp['end_date']} · Includes differences outside this view.")
             for r in comp['cells']:
                 if r['flags']:
                     confirmed = 'Unknown' if r['confirmed_quarters'] is None else quarter_text(r['confirmed_quarters'])
-                    lines.append(f"{escaped(self.task_names[r['task_id']])}  {r['work_date']}  "
+                    lines.append(f"{escaped(names[r['task_id']])}  {r['work_date']}  "
                         f"Saved {quarter_text(r['frozen_suggested_quarters'])}   "
                         f"Current {quarter_text(r['current_suggested_quarters'])}   Confirmed {confirmed}   "
                         + self._flags(r['flags']))
@@ -1416,7 +1453,8 @@ class TimesheetWindow:
                          f'Target {quarter_text(page.full.quarters)}   Rounding {adjustment(page.full.adjustment)}')
             d = grid.selected
             if d:
-                lines.append(f'{escaped(grid.by_id[d.task_id].label.text)}   {d.date}   '
+                name = names.get(d.task_id, self.task_names[d.task_id])
+                lines.append(f'{escaped(name)}   {d.date}   '
                              f'Exact {exact(d.actual_us)}   Actual {decimal_text(actual_hundredths(d.actual_us))} h   '
                              f'Daily Delta {signed(d.delta)}   Suggested gap {signed(d.gap)}')
                 if d.frozen is not None:
@@ -1470,7 +1508,7 @@ class TimesheetWindow:
         self.reconciliation_dates.grid() if self.reconciliation_period.get() == 'Custom' else self.reconciliation_dates.grid_remove()
         holder = self.reconciliation_tasks.master
         holder.grid() if self.reconciliation_scope.get() == 'Selected tasks' else holder.grid_remove()
-        d = self.recon_grid.selected if self.reconciliation_current else None
+        d = self._current_day()
         comparison = self.reconciliation_current and self.reconciliation_result['source_comparison']
         for b, allowed in ((self.reconciliation_apply, True), (self.reconciliation_manual, True),
                            (self.reconciliation_copy, d and d.status != 'UNAVAILABLE'),
@@ -1591,7 +1629,6 @@ class TimesheetWindow:
     def reconciliation_failure(self, exc):
         self.reconciliation_current = False
         self._switching_grid = False
-        self._recon_position = None
         try:
             self.reconciliation_status.configure(text='Reconciliation unavailable. Check dates and scope, then Apply / Refresh.')
         except Exception as secondary:
@@ -1600,10 +1637,30 @@ class TimesheetWindow:
         self.reconciliation_controls()
         return False
 
+    def _current_day(self):
+        # A retained grid is also used for Return. It is not itself authority
+        # to prefill a new review, copy a suggestion or inspect a prior.
+        result = self.reconciliation_result
+        grid = self.recon_grid
+        if (self.mode != 'reconciliation' or not self.reconciliation_current
+                or self.reconciliation_token is not None or self.disposed
+                or self.owner.timesheet is not self or self.owner.dataset_id != self.dataset_id
+                or not result or result['dataset_id'] != self.dataset_id
+                or not self.reconciliation_applied or self.reconciliation_applied != self.reconciliation_request
+                or result['cutoff_utc_us'] != self.reconciliation_applied['cutoff_utc_us']
+                or grid.pages is not result['pages'] or not grid.laid_out):
+            return None
+        day = grid.visible_day()
+        if (day and day.task_id in self.task_names
+                and result['start_date'] <= day.date <= result['end_date']
+                and (result['scope_kind'] == 'all' or day.task_id in result['selected_task_ids'])):
+            return day
+        return None
+
     def copy_suggested(self):
         if self.mode != 'reconciliation' or not self.reconciliation_current or self.is_busy():
             return False
-        d = self.recon_grid.selected
+        d = self._current_day()
         if d is None or d.status == 'UNAVAILABLE':
             return False
         try:
@@ -1618,7 +1675,7 @@ class TimesheetWindow:
     def review_current_confirmation(self):
         if self.mode != 'reconciliation' or not self.reconciliation_current or self.is_busy() or not self.can_leave_attempt():
             return False
-        d = self.recon_grid.selected
+        d = self._current_day()
         if not d or not d.batch_id:
             return False
         batch_id = d.batch_id
@@ -1628,7 +1685,11 @@ class TimesheetWindow:
         return self._read_polr('polr_batch', batch_id)
 
     def reconciliation_manual_action(self):
-        d = self.recon_grid.selected if self.reconciliation_result else None
+        if self.mode != 'reconciliation':
+            return False
+        # The Treeview virtual selection event may still be queued.
+        self._reconciliation_selection()
+        d = self._current_day()
         if not self.manual_polr():
             return False
         if d and d.task_id in self.polr_task_choices:

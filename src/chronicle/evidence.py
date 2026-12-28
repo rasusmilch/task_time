@@ -256,8 +256,10 @@ class WorkChronology:
             if value.report_context is not None:
                 from .report_history import snapshot
                 from .timesheet import verify_inputs
-                history = snapshot(self.facts, self.sequences[request.request_id])
-                verify_inputs(value, list(tasks.values()), list(projects.values()), history, self.week_start)
+                seq = self.sequences[request.request_id]
+                history = snapshot(self.facts, seq)
+                verify_inputs(value, list(tasks.values()), list(projects.values()), history, self.week_start,
+                              retired=len(history.sequence) < seq - 1)
                 return
             ids = {t.task_id for t in value.tasks}
             if value.scope_kind == 'all' and ids != set(tasks):

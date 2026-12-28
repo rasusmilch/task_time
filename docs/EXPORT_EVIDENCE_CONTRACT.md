@@ -75,9 +75,12 @@ separate action from nonpersistent preview preparation.
 
 The schema-5 registration request includes report_context for every new report.
 It stores the scoped hierarchy in presentation order with typed parents, names
-and creation instants. Ordered work references bind creation identity and source,
-effective revision or active version, and relevant change requests to immutable
-evidence. The receipt and independent typed export rows must agree on scope,
+and creation instants. Each retained node carries a display ordinal (zero
+means unsuffixed) and a flag for task names needing ancestor context. Verify
+both against the complete catalog on first registration. Unselected siblings
+do not become protected dependencies. Ordered work references bind creation
+identity and source, effective revision or active version, and relevant change
+requests to immutable evidence. The receipt and independent typed export rows must agree on scope,
 basis, values, bytes, digest, identity, action and result. At first registration
 compare the reviewed attribution, context and text with authoritative facts at
 the same cutoff. Changed relevant evidence requires a fresh Preview. Passage of
@@ -85,10 +88,17 @@ time, an unrelated confirmation or dismissal alone leaves reviewed work intact.
 
 During chronological verification, use retained administrative state and the
 work receipt prefix preceding registration. A later stop, edit, move or change
-of week convention cannot change this observation. A committed schema-5 request
-without this additional context retains its verified text and typed cells.
-Present those bytes directly. Never invent historical parents, rerender recovery
-bytes or accept a new context-free registration.
+of week convention cannot change this observation. Where Delete retired unused
+sibling receipts, preserve the registered display gaps while checking surviving
+order, names, ancestry and work. Earlier weekly trees that uniformly lack both
+display fields retain their original scoped numbering.
+
+Only a committed pre-weekly schema-5 report may omit the context. Require the
+exact UTF-8 opening `Chronicle Timesheet / POL-R`, LF, `Report ID: `, the typed
+export ID and LF, in addition to every request, result, row and digest check.
+This identifies the format only. A missing weekly context, explicit null or
+malformed tree fails verification before publication. Present verified original
+bytes directly. Never infer domain facts from prose or rerender saved text.
 
 The sole text file is UTF-8 without BOM, space padded, LF terminated. It gives
 scope, local observation with zone, all weekly summaries, Actual work and Change

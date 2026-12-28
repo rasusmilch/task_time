@@ -49,6 +49,12 @@ and a separate current comparison. Extend the protected request for new frozen
 hierarchy and work references within schema 5. Keep already registered bytes
 unchanged. No alternative renderer or migration is authorized.
 
+The reporting repair fixes display labels before task selection and retains
+only the selected paths and their display information. Require positive
+evidence of the earlier text format for context-free committed reports.
+Retain view position separately from authority to prefill manual review.
+Unpopulated grids ignore input that depends on a weekly page.
+
 ## Withdrawn workstreams and limits
 
 The old backup/restore and private recovery workstream, old-schema classifiers,

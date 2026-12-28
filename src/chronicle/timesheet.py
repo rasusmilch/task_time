@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, time, timedelta
 import hashlib
 from .report_history import ReportContext, decode_context
-from .weekly import hierarchy, project_weeks
+from .weekly import frozen_nodes_agree, hierarchy, project_weeks
 from .report_text import render
 from .accounting import calculate_daily
 from .polr_allocation import Q, allocate_week, amount, actual_hundredths, civil, complete_week
@@ -79,6 +79,9 @@ class Candidate:
         if self.report_context is None:
             del value['report_context']
         else:
+            for node in value['report_context']['nodes']:
+                if node['display_ordinal'] is None:
+                    del node['display_ordinal'], node['qualify']
             for key in ('nodes', 'references'):
                 value['report_context'][key] = list(value['report_context'][key])
         return value
@@ -193,6 +196,12 @@ def validate(candidate):
     _text(c.report_text)
     if type(c.report_sha256) is not str or hashlib.sha256(c.report_utf8).hexdigest() != c.report_sha256:
         raise ValueError('Frozen UTF-8 digest disagrees')
+    if c.report_context is None:
+        # A missing field alone cannot prove that a report predates weekly
+        # context. Compare bytes to the original fixed opening and typed ID.
+        opening = f'Chronicle Timesheet / POL-R\nReport ID: {c.export_id}\n'.encode()
+        if not c.report_utf8.startswith(opening):
+            raise ValueError('Weekly report is missing its required context')
     return c
 
 def from_content(value, *, committed=False):
@@ -202,7 +211,7 @@ def from_content(value, *, committed=False):
         raise ValueError('Invalid complete candidate fields')
     data = dict(value)
     if 'report_context' in data:
-        data['report_context'] = decode_context(data['report_context'])
+        data['report_context'] = decode_context(data['report_context'], committed=committed)
     for key, cls in (('tasks', TaskLabel), ('basis', Basis), ('cells', Cell)):
         if type(data[key]) is not list:
             raise ValueError('Candidate request arrays must be lists')
@@ -279,7 +288,7 @@ def prepare(*, export_id, dataset_id, cutoff_utc_us, timezone, week_start, tasks
     return validate(replace(c, report_text=text, report_sha256=hashlib.sha256(text.encode('utf-8')).hexdigest()))
 
 
-def verify_inputs(c, tasks, projects, history, week_start, *, registering=False):
+def verify_inputs(c, tasks, projects, history, week_start, *, registering=False, retired=False):
     """Check a reviewed snapshot, never replace its cutoff, allocation or bytes.
 
     validate already proves allocation and cell derivation. Independently attribute
@@ -299,7 +308,10 @@ def verify_inputs(c, tasks, projects, history, week_start, *, registering=False)
         if any(daily[b.task_id].get(b.work_date, 0) != b.actual_us for b in c.basis):
             raise StaleState('Reviewed work changed. Preview again.')
     context, portions, changes = _context(c, tasks, projects, history)
-    if c.report_context != context:
+    saved = c.report_context
+    if (saved is None or saved.references != context.references
+            or (registering and saved.nodes != context.nodes)
+            or not frozen_nodes_agree(saved.nodes, context.nodes, retired=retired)):
         raise StaleState('Hierarchy or work history changed. Preview again.')
     if registering and c.report_text != render(c, history.entries, portions, changes):
         raise ValueError('Report text differs from the reviewed facts. Preview again.')
