@@ -1,6 +1,6 @@
 """Batch acquisition and scoped immutable references for one reporting observation."""
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from .accounting import timed_portions
 from .polr_allocation import civil
@@ -25,11 +25,31 @@ class WorkRef:
 class ReportContext:
     nodes: tuple[Node, ...]
     references: tuple[WorkRef, ...]
+    format: int | None = 1
+
+    def content(self):
+        """The exact context object used for registration, installation and verification."""
+        nodes = [asdict(n) for n in self.nodes]
+        value = dict(nodes=nodes, references=[asdict(r) for r in self.references])
+        if self.format is not None:
+            value['format'] = self.format
+        else:
+            # Preserve the original shape of committed, unmarked weekly trees.
+            for node in nodes:
+                if node['display_ordinal'] is None:
+                    del node['display_ordinal'], node['qualify']
+        return value
 
 
 def decode_context(value, *, committed):
-    if type(value) is not dict or set(value) != {'nodes', 'references'}:
+    if type(value) is not dict:
         raise ValueError('Missing report context')
+    if set(value) == {'format', 'nodes', 'references'}:
+        marker = integer(value['format'], 'Report context format', 1, 1)
+    elif committed and set(value) == {'nodes', 'references'}:
+        marker = None
+    else:
+        raise ValueError('Invalid report context fields')
 
     def records(key, cls):
         if type(value[key]) is not list:
@@ -37,7 +57,7 @@ def decode_context(value, *, committed):
         fields = set(cls.__dataclass_fields__)
         # Only a complete, previously committed unnumbered tree may omit
         # both display fields. Mixed shapes and explicit nulls are invalid.
-        if cls is Node and committed and value[key] and isinstance(value[key][0], dict):
+        if cls is Node and marker is None and value[key] and isinstance(value[key][0], dict):
             original = fields - {'display_ordinal', 'qualify'}
             if set(value[key][0]) == original:
                 fields = original
@@ -75,7 +95,7 @@ def decode_context(value, *, committed):
                 'add_timed_work', 'add_date_only_work') or r.event not in
                 ('running', 'effective', 'correction', 'edit', 'deletion')):
             raise ValueError('Invalid report work reference')
-    return ReportContext(nodes, refs)
+    return ReportContext(nodes, refs, marker)
 
 
 @dataclass(frozen=True)

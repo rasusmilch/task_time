@@ -144,27 +144,71 @@ def frozen_nodes_agree(saved, observed, *, retired):
     return True
 
 
-def standalone_names(nodes, *, context=False):
-    """Use the actual frozen ancestry where a tree is not visible."""
+@dataclass(frozen=True)
+class _Part:
+    key: Key
+    name: str
+    text: str
+
+
+def _choices(nodes):
+    """Keep path identity separate from the decision to show that path."""
     tree = labels(nodes)
     tasks = [label for label in tree.values() if label.node.kind == 'task']
     counts = Counter(label.text for label in tasks)
-    result = {}
-    for label in tasks:
-        n = label.node
-        text = label.text
-        if context or n.qualify or counts[text] > 1:
-            parents = []
-            parent = n.parent
-            while parent:
-                ancestor = tree[parent]
-                parents.append(ancestor.text)
-                parent = ancestor.node.parent
-            text += '  (in ' + ' under '.join(parents) + ')'
-            if nodes[0].display_ordinal is None and counts[label.text] > 1 and n.name != label.text:
-                text += f'  (named {n.name})'
-        result[n.identity] = text
-    return result
+    for task in tasks:
+        path = []
+        label = task
+        while label:
+            path.append(_Part(label.node.key, label.node.name, label.text))
+            label = tree.get(label.node.parent)
+        yield task.node.identity, (tuple(path), task.node.qualify or counts[task.text] > 1)
+
+
+def _quoted(text):
+    # Double embedded quotes. The final Tk text escape handles backslashes
+    # and controls exactly once, as it does for ordinary unqualified names.
+    return '"' + text.replace('"', '""') + '"'
+
+
+def _describe(path, qualify, explicit):
+    task = path[0].text
+    if explicit:
+        # Original weekly trees could assign a suffix matching a literal.
+        # Preserve both the displayed and stored names in that case.
+        return ' under '.join(f'{p.key[0].title()} {_quoted(p.text)} (named {_quoted(p.name)})'
+                              for p in path)
+    # Every generated qualification contains quotes. Enclose any literal
+    # containing them even when this is the only task in the selected tree.
+    name = _quoted(task) if '"' in task else task
+    if qualify:
+        name += '  (in ' + ' under '.join(_quoted(p.text) for p in path[1:]) + ')'
+    return name
+
+
+def standalone_names(nodes, *, current=(), earlier=()):
+    """Format manual and saved choices from their respective typed observations."""
+    saved = dict(_choices(nodes))
+    live = dict(_choices(current))
+    for t in earlier:
+        # Pre-weekly reports only knew the task and its direct project.
+        saved[t.task_id] = ((_Part(('task', t.task_id), t.name, t.name),
+                             _Part(('project', t.project_id), t.project_name, t.project_name)), True)
+
+    def describe(key, explicit=False):
+        path, qualify = saved[key]
+        now, needed = live.get(key, (path, False))
+        if path != now:
+            return (f'Saved {_describe(path, True, explicit)}   ·   '
+                    f'Now {_describe(now, True, explicit)}')
+        return _describe(path, qualify or needed, explicit)
+
+    names = {key: describe(key) for key in saved}
+    counts = Counter(names.values())
+    for key, text in names.items():
+        if counts[text] > 1:
+            names[key] = describe(key, explicit=True)
+    return names
 
 
 @dataclass(frozen=True)

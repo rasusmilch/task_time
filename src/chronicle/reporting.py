@@ -1,4 +1,5 @@
 """Current frozen reports and absolute confirmation persistence; no connection owner."""
+import hashlib
 import json
 from .records import Request, canonical, uuid_text
 
@@ -8,6 +9,15 @@ def dismissed_date(c):
     if value is not None:
         civil(value)
     return value
+
+def registration_result(candidate):
+    """Derive the receipt from the verified candidate, preserving older result shapes."""
+    result = dict(export_id=candidate.export_id, report_sha256=candidate.report_sha256)
+    context = candidate.report_context
+    if context is not None and context.format is not None:
+        result['report_context_sha256'] = hashlib.sha256(canonical(context.content())).hexdigest()
+    return result
+
 
 def insert_export(c, candidate, request):
     """Validated children first, immutable master last, receipt owned by transact."""
@@ -28,7 +38,7 @@ def insert_export(c, candidate, request):
     c.execute('INSERT INTO timesheet_exports\n      (export_id,created_request_id,registered_utc_us,cutoff_utc_us,start_date,end_date,timezone,week_start,\n       scope_kind,selected_task_ids_json,preferred_destination,report_utf8,report_sha256)\n      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', (value.export_id, request.request_id, request.action_utc_us, value.cutoff_utc_us, value.start_date, value.end_date, value.timezone, value.week_start, value.scope_kind, canonical(list(value.selected_task_ids)).decode(), value.preferred_destination, value.report_utf8, value.report_sha256))
     if read_export(c, value.export_id, installing=value.report_context) != value:
         raise ValueError('Installed frozen export differs from reviewed candidate')
-    return {'export_id': value.export_id, 'report_sha256': value.report_sha256}
+    return registration_result(value)
 
 def read_export(c, export_id, *, installing=None):
     from .timesheet import from_content
@@ -60,12 +70,15 @@ def read_export(c, export_id, *, installing=None):
         if 'report_context' in original:
             data['report_context'] = original['report_context']
         expected = Request.make(row['created_request_id'], meta['dataset_id'], 'register_timesheet_export', row['registered_utc_us'], candidate=data)
-        if receipt['operation'] != expected.operation or receipt['request_bytes'] != expected.content() or receipt['action_utc_us'] != row['registered_utc_us'] or receipt['result_bytes'] != canonical({'export_id': export_id, 'report_sha256': row['report_sha256']}):
+        if (receipt['operation'] != expected.operation or receipt['request_bytes'] != expected.content()
+                or receipt['action_utc_us'] != row['registered_utc_us']):
             raise ValueError('Frozen export and committed request disagree')
-        return from_content(data, committed=True)
+        candidate = from_content(data, committed=True)
+        if receipt['result_bytes'] != canonical(registration_result(candidate)):
+            raise ValueError('Frozen export and committed result disagree')
+        return candidate
     # The store writes the receipt only after this installation comparison.
-    from dataclasses import asdict
-    data['report_context'] = {k: list(rows) for k, rows in asdict(installing).items()}
+    data['report_context'] = installing.content()
     return from_content(data)
 
 def confirmation_state(c):

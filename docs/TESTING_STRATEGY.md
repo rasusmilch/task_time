@@ -41,6 +41,14 @@ real registrations at `2a5e96e216dab8fe45b706f956afbc2a420d3ab0` and
 relevant typed rows and committed bytes from disposable stores. Load these
 unchanged facts with current guards and forbid rendering on recovery. Test
 stripped weekly context separately with guards restored before verification.
+The [numbered observation](../tests/fixtures/numbered-export.json) from
+`aae5dcc824b0183af642d48182cbcd11d9560f76` preserves a selected Debug [3]
+without a marker. Exercise damage to new context and result fields separately,
+including after Delete. Check every public report use and failed publication.
+
+Inspect both Bench paths, saved Debug after a new duplicate and both archive
+columns at 980×740 and 800×620. Match each single-cell batch against a separate
+read-only SQLite connection for task, date and absolute quarters.
 
 [conftest.py](../tests/conftest.py) builds Requests over actual SQLiteStore and
 RuntimeService. It never implements a transaction coordinator or synthetic readiness.

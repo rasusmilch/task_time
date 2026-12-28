@@ -608,3 +608,246 @@ def test_source_and_comparison_distinguish_renamed_branch(renamed):
         assert not grid.by_id and not grid.detail.cget('text')
         placeholder_events(grid)
     assert s.close() and not app.root.errors
+
+
+def capture_sizes(s, name):
+    for size in ('980x740', '800x620'):
+        s.window.geometry(size)
+        s.window.update()
+        assert (s.window.winfo_width(), s.window.winfo_height()) == tuple(map(int, size.split('x')))
+        capture(s.window, name)
+
+
+def reopen_report(app, saved):
+    s = sheet(app)
+    assert s.saved_reports()
+    pump(app.root, lambda: s.saved_ready)
+    s.saved_list.selection_set(saved.export_id)
+    assert s.load_saved()
+    pump(app.root, lambda: s.mode == 'preview' and s.candidate is not None)
+    assert s.candidate == saved
+    return s
+
+
+@pytest.fixture
+def later_duplicate(root, client, tmp_path):
+    h = client
+    h.send('set_week_start', week_start=0, expected_week_start=6)
+    p, q = h.project(name='Controls'), h.project(name='Power')
+    k = h.task(p, name='Debug')
+    h.dated(k, '0:45')
+    saved = h.export(k)
+    other = h.task(q, name='Debug')
+    h.dated(other, '0:30')
+    h.manual(k, 2)
+    yield from connected(root, h, tmp_path, (saved, k, other))
+
+
+def test_new_ambiguity_after_save(later_duplicate):
+    app, (saved, k, other) = later_duplicate
+    before = facts(app)
+    s = reopen_report(app, saved)
+    assert s.manual_polr()
+    choices = dict(zip(s.polr_task_choices, s.polr_task_control['values']))
+    assert '"Controls"' in choices[k] and '"Power"' in choices[other]
+    assert s.defer_polr() and s.review_polr()
+    pump(app.root, lambda: s.polr_ready)
+    row, = s.polr_tree.get_children()
+    assert s.polr_tree.set(row, 'task') == choices[k]
+    assert 'Now' not in choices[k] and k not in choices[k]
+    cell = (k, '2026-10-19')
+    checked, ack = s.polr_acks[cell]
+    assert not checked.get() and choices[k] in ack.cget('text')
+    capture_sizes(s, 'debug-after-save')
+    assert s.defer_polr() and s.open_reconciliation(compare=True)
+    pump(app.root, lambda: s.reconciliation_current)
+    click(s.recon_grid, k, 0)
+    for differences in (False, True):
+        s._details(differences)
+        assert choices[k] in s.explanation.get('1.0', 'end')
+    assert s.candidate.report_utf8 == saved.report_utf8 and before == facts(app)
+    assert s.close() and not app.root.errors
+
+
+@pytest.fixture
+def distinct_branches(root, client, tmp_path):
+    h = client
+    p = h.project(name='Controls')
+    child = h.project(p, name='Motor')
+    literal = h.project(name='Motor under Controls')
+    a, b = [h.task(q, name='Bench') for q in (child, literal)]
+    for k in (a, b):
+        h.dated(k, '0:45')
+    saved = h.export()
+    yield from connected(root, h, tmp_path, (saved, a, b))
+
+
+def verify_one_cell(app, batch, key, quarters, label):
+    import json
+    import sqlite3
+    path = Path(app.worker.directory)/'chronicle.sqlite3'
+    conn = sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)
+    try:
+        rows = conn.execute('SELECT task_id,work_date,confirmed_quarters FROM polr_confirmation_cells '
+                            'WHERE batch_id=?', (batch,)).fetchall()
+        assert rows == [(key, '2026-10-19', quarters)]
+        if 'CHRONICLE_CAPTURE' in os.environ:
+            with (Path(os.environ['CHRONICLE_CAPTURE'])/'confirmed-cells.txt').open('a', encoding='utf-8') as out:
+                print(json.dumps(dict(label=label, batch=batch, expected_task=key, stored=rows)), file=out)
+    finally:
+        conn.close()
+
+
+def test_distinct_bench_choices_and_durable_cells(distinct_branches):
+    app, (saved, a, b) = distinct_branches
+    s = reopen_report(app, saved)
+    for key, caption in ((a, 'nested'), (b, 'literal')):
+        assert s.manual_polr()
+        control = s.polr_task_control
+        names = dict(zip(s.polr_task_choices, control['values']))
+        assert names[a] != names[b] and '"Motor"' in names[a] and '"Motor under Controls"' in names[b]
+        control.current(control['values'].index(names[key]))
+        s.polr_date.set('2026-10-19')
+        assert s.refresh_polr()
+        pump(app.root, lambda: s.polr_ready)
+        assert s.polr_manual_key == (key, '2026-10-19')
+        assert names[key] in s.polr_detail.get('1.0', 'end') and key not in names[key]
+        s.polr_hours.set('0.75')
+        capture_sizes(s, 'bench-' + caption)
+        assert s.confirm_polr()
+        batch = app.pending.args()['batch_id']
+        pump(app.root, lambda: not app.pending and s._polr_completed and not s.polr_tokens)
+        assert batch in s.polr_status.cget('text')
+        verify_one_cell(app, batch, key, 3, names[key])
+        if key == a:
+            capture_sizes(s, 'bench-confirmed')
+        assert s.defer_polr()
+    assert s.review_polr()
+    pump(app.root, lambda: s.polr_ready)
+    rows = {s.polr_mapping[r]['task_id']: s.polr_tree.set(r, 'task') for r in s.polr_tree.get_children()}
+    assert rows == names
+    capture_sizes(s, 'bench-saved')
+    assert s.toggle_polr_cell((a, '2026-10-19'))
+    assert s.polr_selected == {(b, '2026-10-19')} and s.confirm_polr()
+    batch = app.pending.args()['batch_id']
+    pump(app.root, lambda: not app.pending and s._polr_completed and not s.polr_tokens)
+    verify_one_cell(app, batch, b, 3, rows[b])
+    assert s.defer_polr() and s.close() and not app.root.errors
+
+
+@pytest.fixture
+def archive_choices(root, client, tmp_path):
+    h = client
+    p = h.project(name='Machine')
+    a, b = [h.task(p, name=n) for n in ('Debug', 'Debug (archived)')]
+    q = h.project(name='Retired')
+    child = h.task(q, name='Calibration')
+    h.lifecycle('task', a)
+    h.lifecycle('project', q)
+    yield from connected(root, h, tmp_path, (a, b, child))
+
+
+def test_separate_archive_status_in_both_pickers(archive_choices):
+    app, (archived, literal, inherited) = archive_choices
+    s = sheet(app)
+    before = facts(app)
+    for tree, scope, name in ((s.tasks, s.scope, 'timesheet'),
+                              (s.reconciliation_tasks, s.reconciliation_scope, 'reconciliation')):
+        if name == 'reconciliation':
+            assert s.open_reconciliation()
+            pump(app.root, lambda: s.reconciliation_current)
+        scope.set('Selected tasks')
+        app.root.update()
+        assert tree.item(archived, 'text') == 'Debug' and tree.item(literal, 'text') == 'Debug (archived)'
+        assert tree.set(archived, 'status') == tree.set(inherited, 'status') == 'Archived'
+        assert tree.set(literal, 'status') == ''
+        tree.focus_set()
+        tree.see(archived)
+        app.root.update()
+        x, y, w, h = tree.bbox(archived, 'status')
+        assert w > 0 and x + w <= tree.winfo_width()
+        tree.event_generate('<Button-1>', x=x+5, y=y+h//2)
+        tree.event_generate('<ButtonRelease-1>', x=x+5, y=y+h//2)
+        app.root.update()
+        assert tree.selection() == (archived,)
+        tree.event_generate('<KeyPress-Down>')
+        app.root.update()
+        assert tree.selection() == (literal,)
+        capture_sizes(s, 'archive-' + name)
+        tree.see(inherited)
+        app.root.update()
+        assert tree.bbox(inherited, 'status')
+        tree.selection_set(tree.parent(inherited))
+        app.root.update()
+        assert not tree.selection()
+    assert facts(app) == before and s.close() and not app.root.errors
+
+
+def test_registration_acknowledgement_needs_context_digest(ordinary, tmp_path, monkeypatch):
+    app, _, _ = ordinary
+    s = sheet(app)
+    assert s.refresh_preview()
+    pump(app.root, lambda: s.current)
+    original = app._timesheet_registration_result
+
+    def incomplete(request, token, result):
+        payload = dict(result.result)
+        payload.pop('report_context_sha256', None)
+        original(request, token, Outcome(result.status, payload))
+
+    dest = tmp_path/'after-verification.txt'
+    monkeypatch.setattr('chronicle.timesheet_window.filedialog.asksaveasfilename', lambda **kw: str(dest))
+    with monkeypatch.context() as patch:
+        patch.setattr(app, '_timesheet_registration_result', incomplete)
+        assert s.save()
+        pump(app.root, lambda: app._timesheet_attempt.registration in ('unverified', 'committed'))
+    attempt = app._timesheet_attempt
+    assert attempt.registration == 'unverified' and app.pending is attempt.request and not dest.exists()
+    assert app.root.errors == [attempt.error]
+    assert app._timesheet_retry_registration()
+    pump(app.root, lambda: attempt.saved_path)
+    assert dest.read_bytes() == attempt.candidate.report_utf8
+    assert len(facts(app)['timesheet_exports']) == 1 and s.close()
+
+
+@pytest.fixture
+def moved_bench(root, client, tmp_path):
+    h = client
+    controls = h.project(name='Controls')
+    motor = h.project(controls, name='Motor')
+    literal = h.project(name='Motor under Controls')
+    key = h.task(motor, name='Bench')
+    h.dated(key, '0:45')
+    saved = h.export(key)
+    h.send('move_task_branch', **h.move_args(key, literal))
+    nested = h.task(motor, name='Bench')
+    special = h.task(h.project(name='Motor "A" \\ bench'), name='Bench')
+    imitation = h.task(controls, name='Bench  (in "Motor" under "Controls")')
+    yield from connected(root, h, tmp_path, (saved, key, nested, special, imitation))
+
+
+def test_typed_move_and_escaped_manual_choices(moved_bench):
+    app, (saved, key, nested, special, imitation) = moved_bench
+    s = reopen_report(app, saved)
+    before = facts(app)
+    assert s.manual_polr()
+    control = s.polr_task_control
+    names = dict(zip(s.polr_task_choices, control['values']))
+    assert len(set(names.values())) == 4
+    assert names[nested] == 'Bench  (in "Motor" under "Controls")'
+    assert names[key] == 'Bench  (in "Motor under Controls")'
+    assert names[special] == r'Bench  (in "Motor ""A"" \\ bench")'
+    assert names[imitation] == '"Bench  (in ""Motor"" under ""Controls"")"'
+    for k in (special, imitation):
+        control.current(control['values'].index(names[k]))
+        s.polr_date.set('2026-10-19')
+        assert s.refresh_polr()
+        pump(app.root, lambda: s.polr_ready)
+        assert s.polr_manual_key == (k, '2026-10-19')
+        assert names[k] in s.polr_detail.get('1.0', 'end')
+    assert s.defer_polr() and s.review_polr()
+    pump(app.root, lambda: s.polr_ready)
+    row, = s.polr_tree.get_children()
+    assert s.polr_tree.set(row, 'task') == f'Saved {names[nested]}   ·   Now {names[key]}'
+    assert s.candidate.report_utf8 == saved.report_utf8 and facts(app) == before
+    assert s.defer_polr() and s.close() and not app.root.errors

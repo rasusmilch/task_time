@@ -111,8 +111,12 @@ is frozen. Standalone reviews derive ancestry from the corresponding tree.
 creation receipts, revisions and active-start changes in batches on the verified
 snapshot. [Timesheet](../src/chronicle/timesheet.py) binds the weekly projection
 and [text renderer](../src/chronicle/report_text.py) to that observation.
-The existing protected request carries typed report_context. No schema or SQL
-definition changes. The store resolves an exact prior receipt before checking a
+[ReportContext](../src/chronicle/report_history.py) serializes the typed
+context for both the protected request and installation. For new registrations,
+[reporting](../src/chronicle/reporting.py) derives the result from the verified
+candidate, including separate digests for context and text. Committed readback
+and Tk acknowledgement use that same result builder. The schema and SQL
+definitions are unchanged. The store resolves an exact prior receipt before checking a
 new registration. Registration compares source inputs at the original cutoff
 and checks installed rows against the in-flight context before receipt insertion.
 Independent chronology checks the historical hierarchy and committed work

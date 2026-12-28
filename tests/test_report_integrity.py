@@ -10,7 +10,7 @@ from chronicle.sqlite_store import SQLiteStore
 
 
 @pytest.mark.parametrize('damage', [
-    'missing context', 'missing ancestor', 'fake name', 'creation', 'version', 'source',
+    'supplied digest', 'missing context', 'missing ancestor', 'fake name', 'creation', 'version', 'source',
     'ordinal', 'bool ordinal', 'qualifier', 'lost labels', 'partial labels',
     'missing work', 'bool', 'forged note', 'fake log', 'scope', 'basis', 'date',
 ])
@@ -22,7 +22,9 @@ def test_fabricated_request_is_atomic(client, damage):
     data = c.content()
     nodes = data['report_context']['nodes']
     refs = data['report_context']['references']
-    if damage == 'missing context':
+    if damage == 'supplied digest':
+        data['report_context_sha256'] = hashlib.sha256(canonical(data['report_context'])).hexdigest()
+    elif damage == 'missing context':
         del data['report_context']
     elif damage == 'ordinal':
         nodes[-1]['display_ordinal'] = 4
@@ -121,18 +123,26 @@ def test_changed_facts_vs_prior_resolution_and_typed_dependencies(client, tmp_pa
         store.close()
 
 
-def change_receipt(h, request_id, edit):
+def change_receipt(h, request_id, edit, *, edit_result=None):
     """Deliberate corruption on a disposable file, with all guards restored."""
     conn = h.store.connection
+    row = conn.execute('SELECT request_bytes,result_bytes FROM committed_requests WHERE request_id=?',
+                       (request_id,)).fetchone()
+    content, result = map(json.loads, row)
+    candidate = content['arguments']['candidate']
+    edit(candidate)
+    if edit_result:
+        edit_result(candidate, result)
     guards = conn.execute("SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND tbl_name='committed_requests'").fetchall()
-    for name, _ in guards:
-        conn.execute('DROP TRIGGER ' + name)
-    content = json.loads(conn.execute('SELECT request_bytes FROM committed_requests WHERE request_id=?',
-                                     (request_id,)).fetchone()[0])
-    edit(content['arguments']['candidate'])
-    conn.execute('UPDATE committed_requests SET request_bytes=? WHERE request_id=?', (canonical(content), request_id))
-    for _, sql in guards:
-        conn.execute(sql)
+    assert guards
+    try:
+        for name, _ in guards:
+            conn.execute('DROP TRIGGER ' + name)
+        conn.execute('UPDATE committed_requests SET request_bytes=?,result_bytes=? WHERE request_id=?',
+                     (canonical(content), canonical(result), request_id))
+    finally:
+        for _, sql in guards:
+            conn.execute(sql)
 
 
 @pytest.mark.parametrize('field', ['nodes', 'references', 'ordinal', 'qualifier'])
@@ -151,7 +161,11 @@ def test_committed_receipt_cannot_prove_itself(client, field):
             data['report_context']['nodes'][0]['name'] = 'Not historical'
         else:
             data['report_context']['references'][0]['request_id'] = uid()
-    change_receipt(h, req.request_id, damage)
+    def match_digest(candidate, result):
+        # Even mutually consistent request/result edits cannot defeat surviving history.
+        result['report_context_sha256'] = hashlib.sha256(canonical(candidate['report_context'])).hexdigest()
+
+    change_receipt(h, req.request_id, damage, edit_result=match_digest)
     with pytest.raises(ValueError, match='history changed'):
         h.service.read_registered_timesheet_export(c.export_id)
 
@@ -159,6 +173,7 @@ def test_committed_receipt_cannot_prove_itself(client, field):
 @pytest.mark.parametrize('era,commit', [
     ('parent', '2a5e96e216dab8fe45b706f956afbc2a420d3ab0'),
     ('reviewed', '6c3dd7f9b0bff55419de5247b69a6f9da4c97a23'),
+    ('numbered', 'aae5dcc824b0183af642d48182cbcd11d9560f76'),
 ])
 def test_genuine_registered_observations(tmp_path, monkeypatch, era, commit):
     """Rows captured after real Client.export calls at each fixture's exact commit."""
@@ -191,9 +206,12 @@ def test_genuine_registered_observations(tmp_path, monkeypatch, era, commit):
         before = h.facts()
         c = h.service.read_registered_timesheet_export(expected['export_id'])
         assert c.content() == original and c.report_utf8 == expected['report_utf8'].encode()
-        assert len(c.cells) == 2 and c.cells[0].suggested_quarters == 1
+        assert len(c.cells) == 2 and c.cells[0].suggested_quarters == (3 if era == 'numbered' else 1)
+        assert 'report_context_sha256' not in json.loads(receipt['result_bytes'])
         if era == 'parent':
             assert c.report_context is None and c.weeks() == ()
+        elif era == 'numbered':
+            assert c.weeks()[0].rows[-1].label.text == 'Debug [3]'
         else:
             # The original second sibling was displayed without a suffix in this Selected report.
             assert c.weeks()[0].rows[-1].label.text == 'Debug'
@@ -279,3 +297,110 @@ def test_comparison_only_and_confirmation_only_days_and_prior_change(client):
     result = h.service.read_polr_reconciliation(cutoff_utc_us=h.now, **args)
     assert not result['pages'][0].rows and result['pages'][0].amount.quarters == 0
     assert len(result['source_comparison']['cells'][0]['flags']) == 2
+
+
+@pytest.mark.parametrize('scope', ['empty', 'all', 'selected'])
+def test_context_marker_and_exact_registration_result(client, scope):
+    h = client
+    k = None
+    if scope != 'empty':
+        p = h.project()
+        k = h.task(p)
+        h.task(p)
+        h.dated(k)
+    c = h.preview(k if scope == 'selected' else None)
+    context = c.content()['report_context']
+    assert set(context) == {'format', 'nodes', 'references'}
+    assert type(context['format']) is int and context['format'] == 1
+    assert bool(context['nodes']) == bool(context['references']) == (scope != 'empty')
+    req, result = h.send('register_timesheet_export', candidate=c.content())
+    assert result.result == dict(export_id=c.export_id, report_sha256=c.report_sha256,
+                                 report_context_sha256=hashlib.sha256(canonical(context)).hexdigest())
+    before = h.facts()
+    assert h.service.execute(req).result == result.result and before == h.facts()
+    assert h.service.read_registered_timesheet_export(c.export_id) == c
+
+
+@pytest.mark.parametrize('marker', ['missing', True, False, None, '1', 0, 2, 'unknown key'])
+def test_new_empty_registration_requires_exact_marker(client, marker):
+    value = client.preview().content()
+    ctx = value['report_context']
+    if marker == 'missing':
+        ctx.pop('format', None)
+    elif marker == 'unknown key':
+        ctx['extra'] = 1
+    else:
+        ctx['format'] = marker
+    client.send('register_timesheet_export', expect='rejected', candidate=value)
+
+
+@pytest.mark.parametrize('damage,prior_gap', [
+    ('display', False), ('marker', False), ('marker and display', False),
+    ('mixed shapes', False), ('bool format', False),
+    ('missing digest', False), ('wrong digest', False), ('extra result', False),
+    ('ordinal', False), ('qualifier', False), ('ordinal', True), ('qualifier', True),
+])
+def test_frozen_display_damage_refuses_every_use(client, tmp_path, damage, prior_gap):
+    h = client
+    p = h.project(name='Machine')
+    if prior_gap:
+        other = h.task(p, name='Unused')
+        h.lifecycle('task', other)
+        review = h.service.read_delete_preview('task', other)
+        h.send('delete_task', task_id=other, expected_version=2, review=review, confirmed_text='DELETE')
+    k = [h.task(p, name='Debug') for _ in range(3)][2]
+    h.dated(k, '0:45')
+    c = h.preview(k)
+    request, _ = h.send('register_timesheet_export', candidate=c.content())
+    assert h.service.read_registered_timesheet_export(c.export_id) == c
+    assert c.weeks()[0].rows[-1].label.text == 'Debug [3]'
+
+    def change_request(candidate):
+        context = candidate['report_context']
+        if 'marker' in damage:
+            context.pop('format', None)
+        nodes = context['nodes']
+        if damage == 'bool format':
+            context['format'] = True
+        if damage == 'mixed shapes':
+            del context['format'], nodes[0]['display_ordinal'], nodes[0]['qualify']
+        if 'display' in damage:
+            for node in nodes:
+                del node['display_ordinal'], node['qualify']
+        if damage == 'ordinal':
+            nodes[-1]['display_ordinal'] = 999
+        if damage == 'qualifier':
+            nodes[-1]['qualify'] = not nodes[-1]['qualify']
+
+    def change_result(candidate, result):
+        if damage == 'mixed shapes':
+            del result['report_context_sha256']
+        elif damage == 'bool format':
+            result['report_context_sha256'] = hashlib.sha256(canonical(candidate['report_context'])).hexdigest()
+        elif damage == 'missing digest':
+            result.pop('report_context_sha256', None)
+        elif damage == 'wrong digest':
+            result['report_context_sha256'] = '0'*64
+        elif damage == 'extra result':
+            result['extra'] = 1
+
+    change_receipt(h, request.request_id, change_request, edit_result=change_result)
+    db = h.store.connection
+    before = tuple(db.iterdump())
+    service, key = h.service, c.export_id
+    out = tmp_path/'blocked.txt'
+    for read in (service.list_registered_timesheet_exports,
+                 lambda: service.read_registered_timesheet_export(key),
+                 lambda: service.read_polr_confirmation_proposal(key),
+                 lambda: service.read_polr_reconciliation(cutoff_utc_us=h.now, source_export_id=key),
+                 lambda: service.read_delete_preview('task', k),
+                 lambda: service.inspect_registered_export_destination(key, out),
+                 lambda: service.materialize_registered_timesheet_export(key, out)):
+        with pytest.raises(ValueError):
+            read()
+        assert not out.exists() and tuple(db.iterdump()) == before
+    path = h.store.directory
+    h.store.close()
+    with pytest.raises(ValueError):
+        SQLiteStore(path).close()
+    assert not out.exists()

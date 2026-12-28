@@ -95,11 +95,16 @@ Projects precede tasks among siblings, then creation instant and stable identity
 break ties. Reserve literal names and number duplicate projects and tasks in
 the full catalog before selection, including archived siblings. Carry those
 labels through the pickers, grids, filters, log, changes and confirmations.
-Use named ancestors to distinguish branches outside the tree. Show the saved
-identity alongside a changed current name or location in reviews. Show each
-connecting ancestor once. A task row owns only its direct work, even if it now
-has children. Include archived work and retain the complete selected scope for
-validation. The nested Selected picker selects individual tasks only.
+Keep effective archive status in a separate text column in each picker.
+Outside the tree, use individually quoted ancestors for ambiguous names.
+Distinguish literal task text from generated qualifications. Manual choices,
+saved proposals, acknowledgements and comparisons use the same rules. Qualify
+a saved task from its frozen path if either catalog needs context. Show Saved
+and Now for changes to a name, ordinal or path. Adding qualification alone
+does not imply a change. Show each connecting ancestor once. A task row owns
+only its direct work, even if it now has children. Include archived work and
+retain the complete selected scope for validation. The nested Selected picker
+selects individual tasks only.
 
 Timesheet shows positive exact work or suggestions. A worked day receiving no
 quarter shows 0.00. Reconciliation adds explicit confirmations, unavailable

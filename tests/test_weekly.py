@@ -226,7 +226,10 @@ def test_scoped_labels_survive_retirement_move_and_restart(client, monkeypatch, 
     review = h.service.read_delete_preview('task', unused)
     assert review['eligible'], review['reasons']
     h.send('delete_task', task_id=unused, expected_version=2, review=review, confirmed_text='DELETE')
-    assert h.preview(c).weeks()[0].rows[-1].label.text == 'Debug [2]'
+    current = h.preview(c)
+    assert current.weeks()[0].rows[-1].label.text == 'Debug [2]'
+    names = standalone_names(candidate.report_context.nodes, current=current.report_context.nodes)
+    assert names[c] == 'Saved Debug [3]  (in "Motor drive")   ·   Now Debug [2]  (in "Motor drive")'
     h.send('move_task_branch', **h.move_args(c, q))
     h.send('rename_task', task_id=c, expected_version=2, name='Rework')
     root = h.store.directory
@@ -294,3 +297,28 @@ def test_label_change_requires_fresh_preview(client):
     c = h.preview(b)
     h.send('rename_task', task_id=a, expected_version=1, name='Other')
     h.send('register_timesheet_export', expect='rejected', candidate=c.content())
+
+
+def test_final_choice_components_and_literal_imitation(client):
+    from chronicle.weekly import standalone_names, hierarchy
+    h = client
+    p = h.project(name='Controls')
+    motor = h.project(p, name='Motor')
+    literal = h.project(name='Motor under Controls')
+    special = h.project(name='Motor "A" \\ bench')
+    keys = [h.task(branch, name='Bench') for branch in (motor, literal, special)]
+    state = h.state()
+    names = standalone_names(hierarchy(state['tasks'], state['projects']))
+    assert len(set(names.values())) == 3
+    assert '"Motor"' in names[keys[0]] and '"Controls"' in names[keys[0]]
+    assert '"Motor under Controls"' in names[keys[1]]
+    assert 'A' in names[keys[2]] and '\\' in names[keys[2]]
+    fake = h.task(p, name=names[keys[0]])
+    h.task(p, name='Plain')
+    state = h.state()
+    all_names = standalone_names(hierarchy(state['tasks'], state['projects']))
+    assert len(set(all_names.values())) == len(all_names) and 'Plain' in all_names.values()
+    for k in (*keys, fake):
+        single = h.preview(k)
+        assert standalone_names(single.report_context.nodes) == {k: all_names[k]}
+        assert k not in all_names[k]

@@ -1,0 +1,244 @@
+{
+  "commit": "aae5dcc824b0183af642d48182cbcd11d9560f76",
+  "dataset_id": "52c37c0c-429f-4907-9d5d-be70e8e9ec11",
+  "tables": {
+    "projects": [
+      {
+        "project_id": "de483543-5720-4552-9062-7b77e7205948",
+        "name": "Machine",
+        "parent_project_id": null,
+        "version": 1,
+        "is_archived": 0,
+        "archived_at_utc_us": null,
+        "created_request_id": "601938c7-5b8c-4aea-b230-2b738b76a593",
+        "created_utc_us": 1792422001000000,
+        "updated_utc_us": 1792422001000000
+      }
+    ],
+    "tasks": [
+      {
+        "task_id": "5030ec66-ce7e-4717-b428-5b5fcdd45d21",
+        "project_id": "de483543-5720-4552-9062-7b77e7205948",
+        "parent_task_id": null,
+        "name": "Debug",
+        "version": 1,
+        "is_archived": 0,
+        "archived_at_utc_us": null,
+        "created_request_id": "5031b7f8-e34f-40e1-bda4-1a824d76d10f",
+        "created_utc_us": 1792422002000000,
+        "updated_utc_us": 1792422002000000
+      },
+      {
+        "task_id": "fe9c36a2-bad9-40ba-8e44-f803a416afe7",
+        "project_id": "de483543-5720-4552-9062-7b77e7205948",
+        "parent_task_id": null,
+        "name": "Debug",
+        "version": 1,
+        "is_archived": 0,
+        "archived_at_utc_us": null,
+        "created_request_id": "d06a2791-d9b3-4202-b2c3-eafa56d43023",
+        "created_utc_us": 1792422003000000,
+        "updated_utc_us": 1792422003000000
+      },
+      {
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "project_id": "de483543-5720-4552-9062-7b77e7205948",
+        "parent_task_id": null,
+        "name": "Debug",
+        "version": 1,
+        "is_archived": 0,
+        "archived_at_utc_us": null,
+        "created_request_id": "eb553114-7a88-4b43-bbbc-42fab69678af",
+        "created_utc_us": 1792422004000000,
+        "updated_utc_us": 1792422004000000
+      }
+    ],
+    "work_entries": [
+      {
+        "entry_id": "88534d02-7fd6-40be-b5be-93b46aa146d3",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "kind": "date_only",
+        "original_start_utc_us": null,
+        "current_revision": 1,
+        "created_request_id": "96e9767f-88c0-4c5c-b5c2-98294ccd9da8"
+      }
+    ],
+    "work_revisions": [
+      {
+        "entry_id": "88534d02-7fd6-40be-b5be-93b46aa146d3",
+        "revision": 1,
+        "kind": "date_only",
+        "start_utc_us": null,
+        "stop_utc_us": null,
+        "work_date": "2026-10-19",
+        "duration_us": 2700000000,
+        "is_deleted": 0,
+        "comment": "Reviewed work",
+        "audit_utc_us": 1792422005000000,
+        "request_id": "96e9767f-88c0-4c5c-b5c2-98294ccd9da8"
+      }
+    ],
+    "timesheet_export_tasks": [
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "name": "Debug",
+        "project_id": "de483543-5720-4552-9062-7b77e7205948",
+        "project_name": "Machine",
+        "is_deleted": 0,
+        "ordinal": 0
+      }
+    ],
+    "timesheet_export_week_basis": [
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-18",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-19",
+        "actual_us": 2700000000,
+        "suggested_quarters": 3
+      },
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-20",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-21",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-22",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-23",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      },
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "week_start_date": "2026-10-18",
+        "work_date": "2026-10-24",
+        "actual_us": 0,
+        "suggested_quarters": 0
+      }
+    ],
+    "timesheet_export_cells": [
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "work_date": "2026-10-19",
+        "week_start_date": "2026-10-18",
+        "actual_us": 2700000000,
+        "actual_hundredths": 75,
+        "suggested_quarters": 3
+      },
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "task_id": "d1789d82-362e-432c-8310-ad53f911cdce",
+        "work_date": "2026-10-20",
+        "week_start_date": "2026-10-18",
+        "actual_us": 0,
+        "actual_hundredths": 0,
+        "suggested_quarters": 0
+      }
+    ],
+    "timesheet_exports": [
+      {
+        "export_id": "35c2b942-3b5c-43cc-867b-bf69efda4452",
+        "created_request_id": "eaa9d8cb-6b7f-4509-9e9d-7c5facf092b8",
+        "registered_utc_us": 1792422006000000,
+        "cutoff_utc_us": 1792422005000000,
+        "start_date": "2026-10-19",
+        "end_date": "2026-10-20",
+        "timezone": "America/Chicago",
+        "week_start": 6,
+        "scope_kind": "selected",
+        "selected_task_ids_json": "[\"d1789d82-362e-432c-8310-ad53f911cdce\"]",
+        "preferred_destination": null,
+        "report_utf8": "CHRONICLE    2026-10-19 – 2026-10-20    inclusive\nAs of 2026-10-19 10:00:05 CDT -0500    America/Chicago    Selected tasks (1)\n\nWorked  0:45       Suggested POL-R  0.75 h (0:45)\nTotals include only dates in range. — means outside the requested dates.\n\nPOL-R ENTRY    Suggested decimal hours\n\nPartial week · in-range totals    2026-10-18 – 2026-10-24    Provisional\nFull-week rounding context only    +0 min\nProjects and tasks  |Sun 18 |Mon 19 |Tue 20 |Wed 21 |Thu 22 |Fri 23 |Sat 24 | POL-R |Actual\n-------------------------------------------------------------------------------------------\nMachine\n  Debug [3]         |     — |  0.75 |       |     — |     — |     — |     — |  0.75 |  0:45\n-------------------------------------------------------------------------------------------\nIn range POL-R (h)  |     — |  0.75 |       |     — |     — |     — |     — |  0.75 |\nIn range worked     |     — |  0:45 |       |     — |     — |     — |     — |       |  0:45\n\nBlank means no work. 0.00 means work with no quarter hour assigned.\n\nACTUAL WORK    Local time in America/Chicago\n===========================================================================================\nWork dates reflect corrections. Entered times show when manual work was recorded.\n\nMonday, October 19, 2026    0:45 worked\n  Start   End     Time    Task             Source\n  —       —       0:45    Debug [3]        Date only\n  Entered 2026-10-19 10:00:05.\n  Note       Reviewed work\n\nActual work total    0:45    (1 entry)\n\nCHANGE HISTORY    Already reflected in the totals above\n===========================================================================================\nNo changes.\n",
+        "report_sha256": "cd9807b5186d869cb22293a2195efd01de8635d2f8e5c11289afa64cce1c3754"
+      }
+    ],
+    "committed_requests": [
+      {
+        "commit_seq": 1,
+        "request_id": "601938c7-5b8c-4aea-b230-2b738b76a593",
+        "operation": "create_project",
+        "receipt_class": "administrative",
+        "request_bytes": "{\"action_utc_us\":1792422001000000,\"arguments\":{\"name\":\"Machine\",\"project_id\":\"de483543-5720-4552-9062-7b77e7205948\"},\"dataset_id\":\"52c37c0c-429f-4907-9d5d-be70e8e9ec11\",\"format\":1,\"operation\":\"create_project\"}",
+        "result_bytes": "{\"project_id\":\"de483543-5720-4552-9062-7b77e7205948\",\"version\":1}",
+        "action_utc_us": 1792422001000000
+      },
+      {
+        "commit_seq": 2,
+        "request_id": "5031b7f8-e34f-40e1-bda4-1a824d76d10f",
+        "operation": "create_task",
+        "receipt_class": "administrative",
+        "request_bytes": "{\"action_utc_us\":1792422002000000,\"arguments\":{\"expected_parent_version\":null,\"expected_project_version\":1,\"name\":\"Debug\",\"parent_task_id\":null,\"project_id\":\"de483543-5720-4552-9062-7b77e7205948\",\"reviewed_destination_project_ancestry\":[{\"expected_version\":1,\"parent_project_id\":null,\"project_id\":\"de483543-5720-4552-9062-7b77e7205948\"}],\"task_id\":\"5030ec66-ce7e-4717-b428-5b5fcdd45d21\"},\"dataset_id\":\"52c37c0c-429f-4907-9d5d-be70e8e9ec11\",\"format\":1,\"operation\":\"create_task\"}",
+        "result_bytes": "{\"task_id\":\"5030ec66-ce7e-4717-b428-5b5fcdd45d21\",\"version\":1}",
+        "action_utc_us": 1792422002000000
+      },
+      {
+        "commit_seq": 3,
+        "request_id": "d06a2791-d9b3-4202-b2c3-eafa56d43023",
+        "operation": "create_task",
+        "receipt_class": "administrative",
+        "request_bytes": "{\"action_utc_us\":1792422003000000,\"arguments\":{\"expected_parent_version\":null,\"expected_project_version\":1,\"name\":\"Debug\",\"parent_task_id\":null,\"project_id\":\"de483543-5720-4552-9062-7b77e7205948\",\"reviewed_destination_project_ancestry\":[{\"expected_version\":1,\"parent_project_id\":null,\"project_id\":\"de483543-5720-4552-9062-7b77e7205948\"}],\"task_id\":\"fe9c36a2-bad9-40ba-8e44-f803a416afe7\"},\"dataset_id\":\"52c37c0c-429f-4907-9d5d-be70e8e9ec11\",\"format\":1,\"operation\":\"create_task\"}",
+        "result_bytes": "{\"task_id\":\"fe9c36a2-bad9-40ba-8e44-f803a416afe7\",\"version\":1}",
+        "action_utc_us": 1792422003000000
+      },
+      {
+        "commit_seq": 4,
+        "request_id": "eb553114-7a88-4b43-bbbc-42fab69678af",
+        "operation": "create_task",
+        "receipt_class": "administrative",
+        "request_bytes": "{\"action_utc_us\":1792422004000000,\"arguments\":{\"expected_parent_version\":null,\"expected_project_version\":1,\"name\":\"Debug\",\"parent_task_id\":null,\"project_id\":\"de483543-5720-4552-9062-7b77e7205948\",\"reviewed_destination_project_ancestry\":[{\"expected_version\":1,\"parent_project_id\":null,\"project_id\":\"de483543-5720-4552-9062-7b77e7205948\"}],\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\"},\"dataset_id\":\"52c37c0c-429f-4907-9d5d-be70e8e9ec11\",\"format\":1,\"operation\":\"create_task\"}",
+        "result_bytes": "{\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"version\":1}",
+        "action_utc_us": 1792422004000000
+      },
+      {
+        "commit_seq": 5,
+        "request_id": "96e9767f-88c0-4c5c-b5c2-98294ccd9da8",
+        "operation": "add_date_only_work",
+        "receipt_class": "protected",
+        "request_bytes": "{\"action_utc_us\":1792422005000000,\"arguments\":{\"comment\":\"Reviewed work\",\"duration_text\":\"0:45\",\"entry_id\":\"88534d02-7fd6-40be-b5be-93b46aa146d3\",\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"work_date\":\"2026-10-19\"},\"dataset_id\":\"52c37c0c-429f-4907-9d5d-be70e8e9ec11\",\"format\":1,\"operation\":\"add_date_only_work\"}",
+        "result_bytes": "{\"entry_id\":\"88534d02-7fd6-40be-b5be-93b46aa146d3\",\"revision\":1}",
+        "action_utc_us": 1792422005000000
+      },
+      {
+        "commit_seq": 6,
+        "request_id": "eaa9d8cb-6b7f-4509-9e9d-7c5facf092b8",
+        "operation": "register_timesheet_export",
+        "receipt_class": "protected",
+        "request_bytes": "{\"action_utc_us\":1792422006000000,\"arguments\":{\"candidate\":{\"basis\":[{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-18\"},{\"actual_us\":2700000000,\"suggested_quarters\":3,\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-19\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-20\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-21\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-22\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-23\"},{\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-24\"}],\"cells\":[{\"actual_hundredths\":75,\"actual_us\":2700000000,\"suggested_quarters\":3,\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-19\"},{\"actual_hundredths\":0,\"actual_us\":0,\"suggested_quarters\":0,\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"week_start_date\":\"2026-10-18\",\"work_date\":\"2026-10-20\"}],\"cutoff_utc_us\":1792422005000000,\"dataset_id\":\"52c37c0c-429f-4907-9d5d-be70e8e9ec11\",\"end_date\":\"2026-10-20\",\"export_id\":\"35c2b942-3b5c-43cc-867b-bf69efda4452\",\"preferred_destination\":null,\"report_context\":{\"nodes\":[{\"created_utc_us\":1792422001000000,\"display_ordinal\":0,\"identity\":\"de483543-5720-4552-9062-7b77e7205948\",\"kind\":\"project\",\"name\":\"Machine\",\"parent_id\":null,\"parent_kind\":null,\"qualify\":false},{\"created_utc_us\":1792422004000000,\"display_ordinal\":3,\"identity\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"kind\":\"task\",\"name\":\"Debug\",\"parent_id\":\"de483543-5720-4552-9062-7b77e7205948\",\"parent_kind\":\"project\",\"qualify\":false}],\"references\":[{\"created_request_id\":\"96e9767f-88c0-4c5c-b5c2-98294ccd9da8\",\"entry_id\":\"88534d02-7fd6-40be-b5be-93b46aa146d3\",\"event\":\"effective\",\"origin\":\"add_date_only_work\",\"request_id\":\"96e9767f-88c0-4c5c-b5c2-98294ccd9da8\",\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\",\"version\":1}]},\"report_sha256\":\"cd9807b5186d869cb22293a2195efd01de8635d2f8e5c11289afa64cce1c3754\",\"report_text\":\"CHRONICLE    2026-10-19 \\u2013 2026-10-20    inclusive\\nAs of 2026-10-19 10:00:05 CDT -0500    America/Chicago    Selected tasks (1)\\n\\nWorked  0:45       Suggested POL-R  0.75 h (0:45)\\nTotals include only dates in range. \\u2014 means outside the requested dates.\\n\\nPOL-R ENTRY    Suggested decimal hours\\n\\nPartial week \\u00b7 in-range totals    2026-10-18 \\u2013 2026-10-24    Provisional\\nFull-week rounding context only    +0 min\\nProjects and tasks  |Sun 18 |Mon 19 |Tue 20 |Wed 21 |Thu 22 |Fri 23 |Sat 24 | POL-R |Actual\\n-------------------------------------------------------------------------------------------\\nMachine\\n  Debug [3]         |     \\u2014 |  0.75 |       |     \\u2014 |     \\u2014 |     \\u2014 |     \\u2014 |  0.75 |  0:45\\n-------------------------------------------------------------------------------------------\\nIn range POL-R (h)  |     \\u2014 |  0.75 |       |     \\u2014 |     \\u2014 |     \\u2014 |     \\u2014 |  0.75 |\\nIn range worked     |     \\u2014 |  0:45 |       |     \\u2014 |     \\u2014 |     \\u2014 |     \\u2014 |       |  0:45\\n\\nBlank means no work. 0.00 means work with no quarter hour assigned.\\n\\nACTUAL WORK    Local time in America/Chicago\\n===========================================================================================\\nWork dates reflect corrections. Entered times show when manual work was recorded.\\n\\nMonday, October 19, 2026    0:45 worked\\n  Start   End     Time    Task             Source\\n  \\u2014       \\u2014       0:45    Debug [3]        Date only\\n  Entered 2026-10-19 10:00:05.\\n  Note       Reviewed work\\n\\nActual work total    0:45    (1 entry)\\n\\nCHANGE HISTORY    Already reflected in the totals above\\n===========================================================================================\\nNo changes.\\n\",\"scope_kind\":\"selected\",\"selected_task_ids\":[\"d1789d82-362e-432c-8310-ad53f911cdce\"],\"start_date\":\"2026-10-19\",\"tasks\":[{\"is_deleted\":false,\"name\":\"Debug\",\"ordinal\":0,\"project_id\":\"de483543-5720-4552-9062-7b77e7205948\",\"project_name\":\"Machine\",\"task_id\":\"d1789d82-362e-432c-8310-ad53f911cdce\"}],\"timezone\":\"America/Chicago\",\"week_start\":6}},\"dataset_id\":\"52c37c0c-429f-4907-9d5d-be70e8e9ec11\",\"format\":1,\"operation\":\"register_timesheet_export\"}",
+        "result_bytes": "{\"export_id\":\"35c2b942-3b5c-43cc-867b-bf69efda4452\",\"report_sha256\":\"cd9807b5186d869cb22293a2195efd01de8635d2f8e5c11289afa64cce1c3754\"}",
+        "action_utc_us": 1792422006000000
+      }
+    ]
+  }
+}

@@ -1409,7 +1409,8 @@ class ChronicleApp:
             return
         attempt.registration, attempt.error = (result.status, result.error)
         if result.status == 'committed':
-            if result.result != {'export_id': attempt.candidate.export_id, 'report_sha256': attempt.candidate.report_sha256}:
+            from .reporting import registration_result
+            if result.result != registration_result(attempt.candidate):
                 attempt.registration = 'unverified'
                 self.pending, self._pending_token = (request, token)
                 attempt.error = ValueError('Registration result did not verify the expected export identity/digest')

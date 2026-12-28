@@ -74,7 +74,9 @@ class TimesheetWindow:
         holder = ttk.LabelFrame(panel, text='Select individual tasks with Ctrl or Shift · projects are headings')
         holder.grid(row=row, column=0, sticky='ew')
         holder.columnconfigure(0, weight=1)
-        tree = ttk.Treeview(holder, show='tree', height=3, selectmode='extended')
+        tree = ttk.Treeview(holder, columns=('status',), show='tree', height=3, selectmode='extended')
+        status_width = tkfont.nametofont('TkDefaultFont', root=self.window).measure('Archived') + 18
+        tree.column('status', width=status_width, minwidth=status_width, stretch=False)
         tree.grid(row=0, column=0, sticky='ew')
         tree.tag_configure('project', foreground='#315a71', font='TkHeadingFont')
         for orient, y, x, command in (('vertical', 0, 1, tree.yview), ('horizontal', 1, 0, tree.xview)):
@@ -131,7 +133,7 @@ class TimesheetWindow:
         self.calendar_area.grid(row=2, column=0, columnspan=7, sticky='w')
         self.tasks = self._task_picker(self.timesheet_panel, 1, self.selection_changed)
         self.task_names = {}
-        self.task_locations = {}
+        self.task_nodes = ()
         self.context = ttk.Label(self.timesheet_panel, text='Preview shows a suggestion. Saving and confirming are separate actions.', wraplength=740)
         self.context.grid(row=2, column=0, sticky='ew', padx=8, pady=4)
         self.sheet_grid = WeeklyGrid(self.timesheet_panel, paired=False, changed=lambda: None)
@@ -438,18 +440,19 @@ class TimesheetWindow:
                     raise ValueError('Live project context changed; refresh task choices')
             nodes = hierarchy(value['tasks'], value['projects'])
             self.task_names = standalone_names(nodes)
-            self.task_locations = standalone_names(nodes, context=True)
+            self.task_nodes = nodes
             archived = {t['task_id'] for t in value['tasks'] if t['effective_archived']}
             mapping = {n.key: ('project:' if n.kind == 'project' else '') + n.identity for n in nodes}
             face = tkfont.nametofont('TkDefaultFont', root=self.window)
             width = 250
             for label in labels(nodes).values():
                 n = label.node
-                text = escaped(label.text) + (' (archived)' if n.kind == 'task' and n.identity in archived else '')
+                text = escaped(label.text)
+                status = 'Archived' if n.kind == 'task' and n.identity in archived else ''
                 width = max(width, face.measure(text) + (label.depth + 3)*24)
                 for tree in (self.tasks, self.reconciliation_tasks):
                     tree.insert(mapping.get(n.parent, ''), 'end', iid=mapping[n.key],
-                                text=text, open=True, tags=(n.kind,))
+                                text=text, values=(status,), open=True, tags=(n.kind,))
             for tree in (self.tasks, self.reconciliation_tasks):
                 tree.column('#0', width=width, minwidth=width)
         except Exception as exc:
@@ -1120,18 +1123,8 @@ class TimesheetWindow:
     def _review_names(self, source):
         """Pair frozen identities with their current location only when it differs."""
         if source.report_context is None:
-            # These receipts only froze the direct project and task names.
-            names = {t.task_id: f'{t.name}  (in {t.project_name})' for t in source.tasks}
-            locations = names.copy()
-        else:
-            nodes = source.report_context.nodes
-            names = standalone_names(nodes)
-            locations = standalone_names(nodes, context=True)
-        for key, saved in locations.items():
-            current = self.task_locations.get(key)
-            if current and current != saved:
-                names[key] = f'Saved {saved}   ·   Now {current}'
-        return names
+            return standalone_names((), current=self.task_nodes, earlier=source.tasks)
+        return standalone_names(source.report_context.nodes, current=self.task_nodes)
 
     def _render_polr_rows(self):
         from .polr_allocation import quarter_text

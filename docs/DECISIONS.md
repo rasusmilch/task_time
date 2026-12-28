@@ -55,6 +55,12 @@ evidence of the earlier text format for context-free committed reports.
 Retain view position separately from authority to prefill manual review.
 Unpopulated grids ignore input that depends on a weekly page.
 
+Compare typed task paths before formatting standalone choices. Preserve
+frozen ordinals when the current catalog changes. Bind each new format 1
+context to its protected result so a one-sided edit cannot silently change
+the saved tree. Keep chronology checks even with matching digests. Delete
+can leave legitimate gaps in the evidence about unused siblings.
+
 ## Withdrawn workstreams and limits
 
 The old backup/restore and private recovery workstream, old-schema classifiers,

@@ -73,17 +73,14 @@ class Candidate:
 
     def content(self):
         """Strict JSON representation for the existing immutable Request."""
-        value = asdict(self)
-        for key in ('selected_task_ids', 'tasks', 'basis', 'cells'):
-            value[key] = list(value[key])
+        value = vars(self).copy()
+        value['selected_task_ids'] = list(self.selected_task_ids)
+        for key in ('tasks', 'basis', 'cells'):
+            value[key] = [asdict(row) for row in value[key]]
         if self.report_context is None:
             del value['report_context']
         else:
-            for node in value['report_context']['nodes']:
-                if node['display_ordinal'] is None:
-                    del node['display_ordinal'], node['qualify']
-            for key in ('nodes', 'references'):
-                value['report_context'][key] = list(value['report_context'][key])
+            value['report_context'] = self.report_context.content()
         return value
 
 def _text(value):
@@ -310,7 +307,7 @@ def verify_inputs(c, tasks, projects, history, week_start, *, registering=False,
     context, portions, changes = _context(c, tasks, projects, history)
     saved = c.report_context
     if (saved is None or saved.references != context.references
-            or (registering and saved.nodes != context.nodes)
+            or (registering and saved != context)
             or not frozen_nodes_agree(saved.nodes, context.nodes, retired=retired)):
         raise StaleState('Hierarchy or work history changed. Preview again.')
     if registering and c.report_text != render(c, history.entries, portions, changes):

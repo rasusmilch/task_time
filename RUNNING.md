@@ -89,9 +89,16 @@ again or Apply / Refresh in Reconciliation.
 
 Numbers in brackets distinguish siblings in the full list, including archived
 items. Selecting just the third Debug can therefore show Debug [3] on its own.
-Chronicle skips numbers already used in literal names. Check the parent names
-in a standalone review. If a saved task has moved or changed names, compare
-Saved and Now before acknowledging a replacement.
+Chronicle skips numbers already used in literal names. Both task pickers show
+Archived separately on the right, including for tasks in archived branches.
+An active task named Debug (archived) has a blank status.
+
+In Manual confirmation and saved reviews, check each quoted parent. For
+example, `"Motor" under "Controls"` identifies two levels, while
+`"Motor under Controls"` names one project. A doubled quote or backslash
+represents one literal character. A new duplicate can make a saved name
+more specific. When a name, number or location changes, compare Saved and Now
+before acknowledging a replacement.
 
 Previous and Next page through the applied weeks. An em dash marks a day outside
 the requested range. Its work can influence full-week allocation. Only in-range

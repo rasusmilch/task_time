@@ -73,7 +73,26 @@ separate action from nonpersistent preview preparation.
 
 ## Weekly text and source evidence
 
-The schema-5 registration request includes report_context for every new report.
+Each new schema-5 registration includes `report_context` with exactly three
+fields. The `format` value is integer 1, even for an empty tree. The `nodes` and
+`references` values are ordered arrays. Reject other markers, booleans in place
+of integers, null markers, mixed node shapes and unknown fields.
+
+The service includes `report_context_sha256` alongside `export_id` and
+`report_sha256` in the protected result. Compute the new digest as SHA-256
+of `records.canonical` on the complete verified context object, including
+the marker. A caller cannot supply the digest. Require the marker and digest
+together and compare the complete result before use, including recovery and
+Delete checks. The original text digest still covers only the file bytes.
+
+Committed unmarked reports retain the original two-field result, including
+both uniformly unnumbered and uniformly numbered weekly trees. Only existing
+registrations may use those shapes. Earlier records cannot retrospectively
+prove which indistinguishable unmarked shape was originally saved. The extra
+digest detects disagreement between request and result. It cannot authenticate
+a coordinated rewrite of both.
+
+The context describes only the relevant branches and work.
 It stores the scoped hierarchy in presentation order with typed parents, names
 and creation instants. Each retained node carries a display ordinal (zero
 means unsuffixed) and a flag for task names needing ancestor context. Verify

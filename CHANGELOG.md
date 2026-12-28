@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Distinguish POL-R choices with quoted parent names and separate archive
+  indicators. Show the saved path when new duplicates appear. Check the
+  frozen display and work context against a separate digest on every new
+  registration. Existing reports retain their original bytes.
+
 - Keep project and task labels stable across weekly selection, text export
   and confirmation. Show changed names and locations in saved reviews.
   Reject damaged weekly evidence before file recovery. Prevent stale manual
