@@ -95,7 +95,9 @@ def validate_batch(arguments, *, source, source_seq, current, history, tasks):
         if a['manual_cells']!=[] or type(a['manual_cells']) is not list:raise ValueError('Source mode has no manual cells')
         reviewed=ordered(a['reviewed_rows'],ROW_FIELDS)
         selected=ordered(a['selected_keys'],'task_id work_date',nonempty=True)
-        expected={(c.task_id,c.work_date):(c.suggested_quarters,next(t.name for t in source.tasks if t.task_id==c.task_id)) for c in source.cells}
+        names = {t.task_id: t.name for t in source.tasks}
+        expected = {(c.task_id, c.work_date): (c.suggested_quarters, names[c.task_id]) for c in source.cells}
+        selected_set = set(selected)
         if reviewed!=sorted(expected) or not set(selected)<=set(expected):raise ValueError('Complete in-scope frozen source coverage is required')
         cells=[];required=[]
         for row,k in zip(a['reviewed_rows'],reviewed):
@@ -110,7 +112,7 @@ def validate_batch(arguments, *, source, source_seq, current, history, tasks):
                 if p is None or p[0]!=row['prior_quarters']:raise ValueError('Reviewed prior evidence is invalid')
                 p=(row['prior_batch_id'],p[0],p[1])
             if row['requires_stale_acknowledgement']!=stale(source_seq,p,proposed):raise ValueError('Forged stale-source classification')
-            if k not in selected:continue
+            if k not in selected_set:continue
             actual=current.get(k)
             if (row['prior_batch_id'],row['prior_quarters'])!=((actual[0],actual[1]) if actual else (None,None)):
                 raise StaleState('Reviewed confirmed prior changed; explicitly Refresh review')

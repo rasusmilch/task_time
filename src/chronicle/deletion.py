@@ -191,7 +191,10 @@ def protected_references(request, facts):
                 tasks.add(entries[a[field]])
     elif op == 'register_timesheet_export':
         from .timesheet import from_content
-        candidate = from_content(a['candidate'])
+        candidate = from_content(a['candidate'], committed=True)
+        if candidate.report_context:
+            for node in candidate.report_context.nodes:
+                (tasks if node.kind == 'task' else projects).add(node.identity)
         tasks.update((t.task_id for t in candidate.tasks))
         projects.update((t.project_id for t in candidate.tasks))
         tasks.update(candidate.selected_task_ids)

@@ -1384,7 +1384,7 @@ class ChronicleApp:
         if self.executing or self.pending is not None:
             return False
         from .timesheet import validate
-        validate(candidate, check_render=False)
+        validate(candidate)
         if candidate.dataset_id != self.dataset_id:
             raise ValueError('Recovered report belongs to another dataset')
         destination = candidate.preferred_destination
@@ -1521,7 +1521,7 @@ class ChronicleApp:
         self._timesheet_dialog_busy = True
         self.executing = True
         try:
-            decision = messagebox.askyesno('Unfinished Timesheet file save', f'File Save is unfinished for registered report {handoff[0]}. Exit loses the current session path/status context. The report remains in Saved Reports; evidence and any files are not undone. Exit anyway?', parent=parent, default=messagebox.NO)
+            decision = messagebox.askyesno('Unfinished Timesheet file save', f'File Save is unfinished for this registered report. Exit loses the current session path/status context. The report remains in Saved Reports; evidence and any files are not undone. Exit anyway?', parent=parent, default=messagebox.NO)
         except BaseException as primary:
             if sheet is not None and (not sheet.disposed):
                 try:

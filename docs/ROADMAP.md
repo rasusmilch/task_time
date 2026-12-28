@@ -18,6 +18,10 @@ They remain available in Git history, not as executable acceptance obligations.
 - Frozen Timesheet/Save/Saved Reports, absolute POL-R, reconciliation/history/reminders.
 - Current backend, transaction, worker and connected-Tk tests, replacing old suites.
 
+Weekly delivery for review includes the shared native grids, filtered comparison,
+three-section text report and protected frozen hierarchy and work references.
+The schema, confirmation and pilot boundaries remain unchanged.
+
 ## Completion gates
 
 Implementation and portable/connected test evidence require independent ChatGPT review.

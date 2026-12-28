@@ -11,8 +11,12 @@ def dismissed_date(c):
 
 def insert_export(c, candidate, request):
     """Validated children first, immutable master last, receipt owned by transact."""
-    from .timesheet import validate
-    value = validate(candidate)
+    from .timesheet import verify_inputs
+    from .report_history import read_snapshot
+    from .schema import _rows
+    value = candidate
+    verify_inputs(value, _rows(c, 'tasks'), _rows(c, 'projects'), read_snapshot(c),
+                  c.execute('SELECT week_start FROM dataset_meta').fetchone()[0], registering=True)
     if any((t.is_deleted for t in value.tasks)):
         raise ValueError('Current schema has no live deleted-task state to freeze')
     for task in value.tasks:
@@ -22,11 +26,11 @@ def insert_export(c, candidate, request):
     for row in value.cells:
         c.execute('INSERT INTO timesheet_export_cells\n          (export_id,task_id,work_date,week_start_date,actual_us,actual_hundredths,suggested_quarters) VALUES(?,?,?,?,?,?,?)', (value.export_id, row.task_id, row.work_date, row.week_start_date, row.actual_us, row.actual_hundredths, row.suggested_quarters))
     c.execute('INSERT INTO timesheet_exports\n      (export_id,created_request_id,registered_utc_us,cutoff_utc_us,start_date,end_date,timezone,week_start,\n       scope_kind,selected_task_ids_json,preferred_destination,report_utf8,report_sha256)\n      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', (value.export_id, request.request_id, request.action_utc_us, value.cutoff_utc_us, value.start_date, value.end_date, value.timezone, value.week_start, value.scope_kind, canonical(list(value.selected_task_ids)).decode(), value.preferred_destination, value.report_utf8, value.report_sha256))
-    if read_export(c, value.export_id, check_request=False) != value:
+    if read_export(c, value.export_id, installing=value.report_context) != value:
         raise ValueError('Installed frozen export differs from reviewed candidate')
     return {'export_id': value.export_id, 'report_sha256': value.report_sha256}
 
-def read_export(c, export_id, *, check_request=True):
+def read_export(c, export_id, *, installing=None):
     from .timesheet import from_content
     uuid_text(export_id)
     row = c.execute('SELECT * FROM timesheet_exports WHERE export_id=?', (export_id,)).fetchone()
@@ -44,19 +48,25 @@ def read_export(c, export_id, *, check_request=True):
         task['is_deleted'] = bool(task['is_deleted'])
     for table, fields, key in (('week_basis', 'b.task_id,b.week_start_date,b.work_date,b.actual_us,b.suggested_quarters', 'b.week_start_date,b.work_date'), ('cells', 'b.task_id,b.work_date,b.week_start_date,b.actual_us,b.actual_hundredths,b.suggested_quarters', 'b.work_date')):
         data['basis' if table == 'week_basis' else 'cells'] = [dict(r) for r in c.execute(f'SELECT {fields} FROM timesheet_export_{table} b LEFT JOIN timesheet_export_tasks t USING(export_id,task_id) WHERE b.export_id=? ORDER BY t.ordinal,{key}', (export_id,))]
-    value = from_content(data, check_render=False)
     if row['timezone'] != meta['timezone']:
         raise ValueError('Registered export timezone/dataset association disagrees')
-    if check_request:
+    if installing is None:
         if list(c.execute('PRAGMA foreign_key_check')):
             raise ValueError('Frozen export relational integrity failed')
         receipt = c.execute('SELECT * FROM committed_requests WHERE request_id=?', (row['created_request_id'],)).fetchone()
         if receipt is None:
             raise ValueError('Export has no committed receipt')
+        original = json.loads(receipt['request_bytes'])['arguments']['candidate']
+        if 'report_context' in original:
+            data['report_context'] = original['report_context']
         expected = Request.make(row['created_request_id'], meta['dataset_id'], 'register_timesheet_export', row['registered_utc_us'], candidate=data)
-        if receipt['operation'] != expected.operation or receipt['request_bytes'] != expected.content() or receipt['action_utc_us'] != row['registered_utc_us'] or (json.loads(receipt['result_bytes']) != {'export_id': export_id, 'report_sha256': value.report_sha256}):
+        if receipt['operation'] != expected.operation or receipt['request_bytes'] != expected.content() or receipt['action_utc_us'] != row['registered_utc_us'] or receipt['result_bytes'] != canonical({'export_id': export_id, 'report_sha256': row['report_sha256']}):
             raise ValueError('Frozen export and committed request disagree')
-    return value
+        return from_content(data, committed=True)
+    # The store writes the receipt only after this installation comparison.
+    from dataclasses import asdict
+    data['report_context'] = {k: list(rows) for k, rows in asdict(installing).items()}
+    return from_content(data)
 
 def confirmation_state(c):
     current, history = ({}, {})

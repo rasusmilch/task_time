@@ -40,6 +40,15 @@ blind retry. Delete has no receipt and uncertain Delete is never retried. Frozen
 reports and confirmation batches remain immutable; allocation arithmetic, Unknown/
 zero and absolute confirmation rules are unchanged.
 
+## Weekly reporting redesign
+
+The approved weekly design replaces the flat text-first preview and task/date
+list. Use one native weekly grid implementation and one deterministic export.
+Preserve full-week allocation before filtering, explicit absolute confirmation,
+and a separate current comparison. Extend the protected request for new frozen
+hierarchy and work references within schema 5. Keep already registered bytes
+unchanged. No alternative renderer or migration is authorized.
+
 ## Withdrawn workstreams and limits
 
 The old backup/restore and private recovery workstream, old-schema classifiers,

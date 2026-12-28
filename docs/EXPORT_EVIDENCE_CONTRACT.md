@@ -71,6 +71,44 @@ Keep exact text so renderer changes cannot alter old bytes; never parse a human
 report to reconstruct confirmation values. Immutable snapshot commitment is a
 separate action from nonpersistent preview preparation.
 
+## Weekly text and source evidence
+
+The schema-5 registration request includes report_context for every new report.
+It stores the scoped hierarchy in presentation order with typed parents, names
+and creation instants. Ordered work references bind creation identity and source,
+effective revision or active version, and relevant change requests to immutable
+evidence. The receipt and independent typed export rows must agree on scope,
+basis, values, bytes, digest, identity, action and result. At first registration
+compare the reviewed attribution, context and text with authoritative facts at
+the same cutoff. Changed relevant evidence requires a fresh Preview. Passage of
+time, an unrelated confirmation or dismissal alone leaves reviewed work intact.
+
+During chronological verification, use retained administrative state and the
+work receipt prefix preceding registration. A later stop, edit, move or change
+of week convention cannot change this observation. A committed schema-5 request
+without this additional context retains its verified text and typed cells.
+Present those bytes directly. Never invent historical parents, rerender recovery
+bytes or accept a new context-free registration.
+
+The sole text file is UTF-8 without BOM, space padded, LF terminated. It gives
+scope, local observation with zone, all weekly summaries, Actual work and Change
+history. Summary hours use direct task amounts. Worked h:mm aggregates exact
+amounts first. Positive sub-minute work remains visible. Details retain seconds
+and fractions. Partial periods distinguish full-week rounding from in-range totals.
+Wide characters use two columns and combining marks use zero. Continuations
+preserve long labels and notes. Backslashes escape pipes, backslashes and control
+codes. Font-specific complex glyph shaping can vary between text viewers.
+
+Use dataset-local timed portions capped at the observation, with continuation
+markers and offsets for repeated times. Date-only amounts follow timed sessions
+without invented endpoints. Count a split entry once. Creation evidence identifies
+manual, timer (including Switch) and date-only work. Show recorded times separately.
+Include an edit, active-start correction or deletion in commit order if either
+side contributes on a selected task and requested work date. Only the necessary
+transition context can cross the boundary. Revision comments are the recorded
+change notes. Deleted work contributes no time. The log and changes never include
+unrelated full-week context. The file contains sensitive recorded notes.
+
 ## Decimal-hour representation
 
 Keep three precision domains separate:

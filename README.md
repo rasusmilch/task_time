@@ -14,6 +14,11 @@ transactional SQLite database format: **schema 5**.
   Confirmation History. Saved reports remain available in SQLite without their
   external text file. Confirmation is explicit and absolute, never automatic.
 
+For weekly entry, open Timesheet / POL-R and choose Preview. Each active task
+has one row for all seven days. View export text shows the same weekly summaries,
+session notes and change history that Save publishes. Treat the file as sensitive.
+See [weekly operation](RUNNING.md#timesheet-and-pol-r).
+
 Run `python run_chronicle.py` or Windows `scripts/run.ps1`. See [Running](RUNNING.md).
 Use fresh databases; there is no migration, compatibility mode, import, database
 backup/restore command or automatic weekly database creation/deletion.

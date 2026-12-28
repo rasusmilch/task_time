@@ -30,9 +30,9 @@ def read_message(c, dataset_id, kind, value, *, dataset_directory):
         return dict(dataset_id=dataset_id, projects=projects, tasks=[dict(t, **obs[t['task_id']], project_name=groups[t['project_id']]['name']) for t in tasks])
     if kind == 'timesheet_preview':
         from .timesheet import prepare
-        work = [dict(r) for r in c.execute('SELECT e.task_id,r.* FROM work_entries e JOIN work_revisions r ON r.entry_id=e.entry_id AND r.revision=e.current_revision WHERE r.is_deleted=0')]
-        active = c.execute('SELECT * FROM active_timer').fetchone()
-        return prepare(dataset_id=dataset_id, timezone=meta['timezone'], week_start=meta['week_start'], tasks=tasks, projects=projects, work=work, active=dict(active) if active else None, **value)
+        from .report_history import read_snapshot
+        return prepare(dataset_id=dataset_id, timezone=meta['timezone'], week_start=meta['week_start'],
+                       tasks=tasks, projects=projects, history=read_snapshot(c), **value)
     if kind == 'timesheet_export':
         return reporting.read_export(c, value)
     if kind == 'timesheet_exports':

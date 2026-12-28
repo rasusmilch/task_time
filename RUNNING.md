@@ -81,6 +81,38 @@ available immediately without Preview or Save. Date/scope drafts require Apply /
 Refresh. Return from a temporary confirmation review refreshes the last applied
 scope and preserves unapplied drafts and semantic task/date selection.
 
+This week and Last week follow the configured week start (initially Sunday).
+Custom includes both endpoints. For Selected tasks, open the hierarchy and use
+Ctrl or Shift to select individual tasks, including archived tasks. A parent
+selects only its direct work. Projects open branches. After edits choose Preview
+again or Apply / Refresh in Reconciliation.
+
+Previous and Next page through the applied weeks. An em dash marks a day outside
+the requested range. Its work can influence full-week allocation. Only in-range
+days appear in totals and confirmation choices. A blank in Timesheet means no
+work. A worked day can receive 0.00. Current and future weeks are provisional.
+
+Use the disclosure triangles or Expand all and Collapse all. Click a task to
+follow its row, or either figure to inspect a day. Up and Down move between
+tasks, Shift with Up or Down reaches branch headings, Space toggles a branch,
+and Left or Right followed by Enter selects a day. The horizontal scrollbar
+moves the date columns. A second bar appears for long names.
+
+Reconciliation pairs Suggested decimal hours (S) and Actual h:mm (A).
+A diamond marks a mismatch, a ring marks an unknown confirmation, ! means
+unavailable and ≠ marks a saved comparison issue. Needs review retains whole
+task rows with outstanding days. The header still covers the applied week.
+Details shows precision, allocation and coverage. Copy Suggested copies the
+absolute decimal amount for one day. Manual confirmation can also select a
+task and date with no visible work. Compare saved report and All differences
+include a separate inspection of differences beyond the applied view.
+
+View export text shows all requested weeks followed by Actual work and Change
+history. Save includes recorded notes, corrections and relevant deletions.
+Choose a suitable private destination. Save uses the whole preview even with
+branches collapsed. If relevant inputs changed, choose New Preview and review
+again. A saved report without frozen ancestry opens directly as its original text.
+
 Preview reads current facts. Save registers immutable SQLite evidence before text
 publication. Saved Reports loads an existing registered report without registering
 or saving it again, including after restart or when its external file is missing.
@@ -88,7 +120,7 @@ Frozen identity, labels, full-week basis, suggestions and bytes remain unchanged
 later work, rename or movement. File conflicts require explicit reviewed overwrite.
 
 Source confirmation uses frozen suggestions: positive cells default checked, zero
-unchecked; explicit zero is permitted. Unchecked cells retain their prior values.
+unchecked. Use Show zero suggestions to select a zero. Unchecked cells retain their prior values.
 Stale conflicts require individual acknowledgements. Manual confirmation needs no
 report: Review current, then enter a nonnegative absolute quarter-hour total. It
 replaces the stated total rather than adding an amount. Unknown differs from zero.

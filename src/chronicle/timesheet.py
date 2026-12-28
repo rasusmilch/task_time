@@ -6,12 +6,14 @@ request, not a future renderer or current task/work facts.
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, time, timedelta
 import hashlib
-import unicodedata
+from .report_history import ReportContext, decode_context
+from .weekly import hierarchy, project_weeks
+from .report_text import render
 from .accounting import calculate_daily
-from .polr_allocation import Q, allocate_week, amount, actual_hundredths, civil, complete_week, decimal_text, quarter_text
+from .polr_allocation import Q, allocate_week, amount, actual_hundredths, civil, complete_week
 from .records import integer, uuid_text
-from .timekeeping import from_us, instant, load_zone, to_us, week_dates
-WEEKDAYS = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
+from .timekeeping import local_date, instant, load_zone, to_us, week_dates
+
 
 @dataclass(frozen=True)
 class TaskLabel:
@@ -56,6 +58,14 @@ class Candidate:
     report_text: str
     report_sha256: str
     preferred_destination: str | None = None
+    report_context: ReportContext | None = None
+
+    def weeks(self):
+        if self.report_context is None:
+            return ()
+        today = local_date(self.cutoff_utc_us, load_zone(self.timezone)).isoformat()
+        return project_weeks(self.report_context.nodes, self.basis, self.start_date, self.end_date,
+                             self.week_start, today)
 
     @property
     def report_utf8(self):
@@ -66,6 +76,11 @@ class Candidate:
         value = asdict(self)
         for key in ('selected_task_ids', 'tasks', 'basis', 'cells'):
             value[key] = list(value[key])
+        if self.report_context is None:
+            del value['report_context']
+        else:
+            for key in ('nodes', 'references'):
+                value['report_context'][key] = list(value['report_context'][key])
         return value
 
 def _text(value):
@@ -73,9 +88,6 @@ def _text(value):
         raise ValueError('Frozen labels/text must be strings')
     value.encode('utf-8')
     return value
-
-def escaped(value):
-    return ''.join((f'\\u{ord(c):04x}' if unicodedata.category(c).startswith('C') or c in '\u2028\u2029' else '\\\\' if c == '\\' else c for c in value))
 
 def week_starts(first, last, weekday):
     start = first - timedelta(days=(first.weekday() - weekday) % 7)
@@ -104,27 +116,7 @@ def resolve_period(period, start_date, end_date, cutoff, zone, weekday):
     to_us(datetime.combine(civil(weeks[-1]) + timedelta(days=7), time(), zone))
     return (first, last, weeks)
 
-def render(candidate):
-    c = candidate
-    lines = ['Chronicle Timesheet / POL-R', f'Report ID: {c.export_id}', f'Dates: {c.start_date} to {c.end_date} (inclusive)', f"As of UTC: {from_us(c.cutoff_utc_us).isoformat(timespec='microseconds')}", f'Timezone: {c.timezone}', f'Week starts: {WEEKDAYS[c.week_start]}', f"Scope: {('All tasks' if c.scope_kind == 'all' else 'Selected tasks')}", 'Status: Suggested values only; not confirmed with POL-R', 'Suggested values are absolute replacements, not Delta. Current-week suggestions may change.', 'Preview is not a submitted report or verified external record.', 'Actual HH:MM shows completed minutes; exact weekly microseconds retain residual precision.']
-    for task in c.tasks:
-        lines += ['', f'Project: {escaped(task.project_name)}', f'Task: {escaped(task.name)}', f'Task UUID: {task.task_id}', f"Task status: {('Deleted' if task.is_deleted else 'Active')}", 'Date | Actual HH:MM | Actual decimal | Suggested POL-R']
-        for cell in c.cells:
-            if cell.task_id == task.task_id:
-                minutes = cell.actual_us // 60000000
-                lines.append(f'{cell.work_date} | {minutes // 60}:{minutes % 60:02d} | {decimal_text(cell.actual_hundredths)} | {quarter_text(cell.suggested_quarters)}')
-        for first in dict.fromkeys((b.week_start_date for b in c.basis if b.task_id == task.task_id)):
-            rows = [b for b in c.basis if b.task_id == task.task_id and b.week_start_date == first]
-            total, target = (sum((b.actual_us for b in rows)), sum((b.suggested_quarters for b in rows)))
-            minutes = total // 60000000
-            last = complete_week(first)[-1]
-            lines += [f'Full week: {first} to {last}', f'Exact weekly Actual: {minutes // 60}:{minutes % 60:02d} ({total} microseconds)', f'POL-R weekly target: {quarter_text(target)}', f'Exact upward adjustment: {target * Q - total} microseconds', 'Displayed scope: ' + ('complete week' if c.start_date <= first and c.end_date >= last else 'partial week')]
-    if not c.tasks:
-        lines += ['', 'No tasks (valid empty All report).']
-    lines += ['', f'Displayed Actual total: {decimal_text(amount(sum((x.actual_hundredths for x in c.cells))))}', f'In-scope Suggested POL-R total: {quarter_text(amount(sum((x.suggested_quarters for x in c.cells))))}']
-    return '\n'.join(lines) + '\n'
-
-def validate(candidate, *, check_render=True):
+def validate(candidate):
     c = candidate
     if type(c) is not Candidate:
         raise ValueError('Require a frozen Timesheet candidate')
@@ -201,14 +193,16 @@ def validate(candidate, *, check_render=True):
     _text(c.report_text)
     if type(c.report_sha256) is not str or hashlib.sha256(c.report_utf8).hexdigest() != c.report_sha256:
         raise ValueError('Frozen UTF-8 digest disagrees')
-    if check_render and render(c) != c.report_text:
-        raise ValueError('Frozen report disagrees with candidate')
     return c
 
-def from_content(value, *, check_render=True):
-    if type(value) is not dict or set(value) != set(Candidate.__dataclass_fields__):
+def from_content(value, *, committed=False):
+    fields = set(Candidate.__dataclass_fields__)
+    if type(value) is not dict or not (set(value) == fields or
+            (committed and set(value) == fields - {'report_context'})):
         raise ValueError('Invalid complete candidate fields')
     data = dict(value)
+    if 'report_context' in data:
+        data['report_context'] = decode_context(data['report_context'])
     for key, cls in (('tasks', TaskLabel), ('basis', Basis), ('cells', Cell)):
         if type(data[key]) is not list:
             raise ValueError('Candidate request arrays must be lists')
@@ -218,7 +212,7 @@ def from_content(value, *, check_render=True):
     if type(data['selected_task_ids']) is not list:
         raise ValueError('Selected identities must be a list')
     data['selected_task_ids'] = tuple(data['selected_task_ids'])
-    return validate(Candidate(**data), check_render=check_render)
+    return validate(Candidate(**data))
 
 def scope_labels(tasks, projects, scope_kind, task_ids):
     if type(task_ids) not in (tuple, list) or scope_kind not in ('all', 'selected'):
@@ -258,10 +252,54 @@ def scope_basis(labels, chosen, work, active, cutoff, zone, weeks):
                 basis.append(Basis(task.task_id, week, day, actual, quarters))
     return tuple(basis)
 
-def prepare(*, export_id, dataset_id, cutoff_utc_us, timezone, week_start, tasks, projects, work, active, period='this_week', start_date=None, end_date=None, scope_kind='all', task_ids=()):
+def _context(candidate, tasks, projects, history):
+    c = candidate
+    ids = {t.task_id for t in c.tasks}
+    nodes = hierarchy(tasks, projects, ids)
+    if not ids:
+        return ReportContext(nodes, ()), [], []
+    refs, portions, changes = history.scoped(ids, c.start_date, c.end_date,
+        c.basis[0].work_date, c.basis[-1].work_date, c.cutoff_utc_us, load_zone(c.timezone))
+    return ReportContext(nodes, refs), portions, changes
+
+
+def prepare(*, export_id, dataset_id, cutoff_utc_us, timezone, week_start, tasks, projects,
+            history, period='this_week', start_date=None, end_date=None, scope_kind='all', task_ids=()):
     uuid_text(export_id)
     uuid_text(dataset_id)
-    first, last, labels, basis, cells = calculate_scope(cutoff_utc_us=cutoff_utc_us, timezone=timezone, week_start=week_start, tasks=tasks, projects=projects, work=work, active=active, period=period, start_date=start_date, end_date=end_date, scope_kind=scope_kind, task_ids=task_ids)
-    c = Candidate(export_id, dataset_id, first, last, cutoff_utc_us, timezone, week_start, scope_kind, tuple(sorted(task_ids)), labels, basis, cells, '', '')
-    text = render(c)
+    first, last, labels, basis, cells = calculate_scope(
+        cutoff_utc_us=cutoff_utc_us, timezone=timezone, week_start=week_start,
+        tasks=tasks, projects=projects, work=history.work, active=history.active,
+        period=period, start_date=start_date, end_date=end_date, scope_kind=scope_kind, task_ids=task_ids)
+    c = Candidate(export_id, dataset_id, first, last, cutoff_utc_us, timezone, week_start,
+                  scope_kind, tuple(sorted(task_ids)), labels, basis, cells, '', '')
+    context, portions, changes = _context(c, tasks, projects, history)
+    c = replace(c, report_context=context)
+    text = render(c, history.entries, portions, changes)
     return validate(replace(c, report_text=text, report_sha256=hashlib.sha256(text.encode('utf-8')).hexdigest()))
+
+
+def verify_inputs(c, tasks, projects, history, week_start, *, registering=False):
+    """Check a reviewed snapshot, never replace its cutoff, allocation or bytes.
+
+    validate already proves allocation and cell derivation. Independently attribute
+    exact amounts here and bind each historical name, path and version to the facts.
+    Only first registration has a dependency on the current renderer.
+    """
+    from .records import StaleState
+    labels, chosen = scope_labels(tasks, projects, c.scope_kind, c.selected_task_ids)
+    if labels != c.tasks or week_start != c.week_start:
+        raise StaleState('Names, scope or week setting changed. Preview again.')
+    if labels:
+        ids = {t.task_id for t in labels}
+        active = history.active
+        daily = calculate_daily(chosen, [w for w in history.work if w['task_id'] in ids],
+            active if active and active['task_id'] in ids else None, c.cutoff_utc_us,
+            load_zone(c.timezone), civil(c.basis[0].work_date), civil(c.basis[-1].work_date))
+        if any(daily[b.task_id].get(b.work_date, 0) != b.actual_us for b in c.basis):
+            raise StaleState('Reviewed work changed. Preview again.')
+    context, portions, changes = _context(c, tasks, projects, history)
+    if c.report_context != context:
+        raise StaleState('Hierarchy or work history changed. Preview again.')
+    if registering and c.report_text != render(c, history.entries, portions, changes):
+        raise ValueError('Report text differs from the reviewed facts. Preview again.')

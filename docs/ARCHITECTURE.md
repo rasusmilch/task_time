@@ -88,6 +88,29 @@ reads cannot mark partial output current. Known committed confirmation survives
 subsequent presentation failure. Modal/grab cleanup uses exact live Tk object
 identity, with ordinary focus_set and root fallback; no forced foreground input.
 
+## Weekly reporting
+
+[Weekly projection](../src/chronicle/weekly.py) uses typed identity and parent
+edges and the existing iterative hierarchy traversal. It separates canonical
+task and proposal ordering from presentation. A page retains its complete
+calendar, direct amounts, daily coverage and optionally frozen comparison.
+[WeeklyGrid](../src/chronicle/weekly_grid.py) paints only the viewport. Header,
+footer and hit tests share measured coordinates. Expansion and review filtering
+are local state. The two panels exchange semantic identity, date and scroll
+anchors. The original scope and cutoff remain on the request.
+
+[Report history](../src/chronicle/report_history.py) joins immutable work,
+creation receipts, revisions and active-start changes in batches on the verified
+snapshot. [Timesheet](../src/chronicle/timesheet.py) binds the weekly projection
+and [text renderer](../src/chronicle/report_text.py) to that observation.
+The existing protected request carries typed report_context. No schema or SQL
+definition changes. The store resolves an exact prior receipt before checking a
+new registration. Registration compares source inputs at the original cutoff
+and checks installed rows against the in-flight context before receipt insertion.
+Independent chronology checks the historical hierarchy and committed work
+prefix at registration. Protected references include typed ancestor identities.
+Committed recovery does not run the renderer. See [the evidence rules](EXPORT_EVIDENCE_CONTRACT.md#weekly-text-and-source-evidence).
+
 ## Absolute confirmation
 
 Manual/source confirmation uses the same whole-batch validator and transaction owner.

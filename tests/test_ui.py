@@ -216,13 +216,17 @@ def test_timesheet_four_sections_manual_return_and_draft_scope(ordinary):
     assert s.mode=='preview' and s.candidate is None and len(s.primary_buttons)==4
     assert s.open_reconciliation();pump(app.root,lambda:s.reconciliation_current)
     applied=deepcopy(s.reconciliation_applied)
-    row=next(handle for handle,value in s.reconciliation_mapping.items() if value['task_id']==key and value['work_date']=='2026-10-19')
-    s.reconciliation_tree.selection_set(row);app.root.update();semantic=s._row_key()
+    grid = s.recon_grid
+    grid.canvas.event_generate('<Button-1>', x=grid.left+grid.col+10,
+                               y=grid.header+grid.row_height+10)
+    app.root.update()
+    semantic = s.recon_grid.selection
+    assert semantic == (key, '2026-10-19')
     s.reconciliation_period.set('Custom');s.reconciliation_start.set('2026-10-01');s.reconciliation_end.set('2026-10-02')
     assert s.reconciliation_manual_action();pump(app.root,lambda:s.mode=='confirmation_manual' and s.polr_ready)
     assert not s.close() and not s.saved_reports() and not s.show_timesheet()
     assert s.defer_polr();pump(app.root,lambda:s.mode=='reconciliation' and s.reconciliation_current)
-    assert {k:v for k,v in s.reconciliation_applied.items() if k!='cutoff_utc_us'}=={k:v for k,v in applied.items() if k!='cutoff_utc_us'} and s._row_key()==semantic
+    assert {k:v for k,v in s.reconciliation_applied.items() if k!='cutoff_utc_us'}=={k:v for k,v in applied.items() if k!='cutoff_utc_us'} and s.recon_grid.selection==semantic
     assert s.reconciliation_start.get()=='2026-10-01' and facts(app)==before
     assert s.close() and not app.root.errors
 
@@ -239,8 +243,8 @@ def test_timesheet_exclusive_expanding_views_and_accessible_footer(ordinary,size
         app.root.update()
         assert sum(bool(p.winfo_ismapped()) for p in (s.timesheet_panel,s.saved_panel,s.reconciliation_panel,s.polr_panel))==1
         assert s.close_button.winfo_ismapped() and all(b.winfo_ismapped() for b in s.primary_buttons)
-        table={'saved':s.saved_list,'reconciliation':s.reconciliation_tree,'confirmation_history':s.polr_tree,'preview':s.report}[mode]
-        bars={str(w.cget('orient')):w for w in table.master.winfo_children() if isinstance(w,ttk.Scrollbar)}
+        table={'saved':s.saved_list,'reconciliation':s.recon_grid.canvas,'confirmation_history':s.polr_tree,'preview':s.sheet_grid.canvas}[mode]
+        bars={str(w.cget('orient')):w for w in table.master.winfo_children() if isinstance(w,ttk.Scrollbar) and w.winfo_ismapped()}
         t,v,h=map(box,(table,bars['vertical'],bars['horizontal']));window=box(s.window)
         geometry.append(dict(mode=mode,table=t,vertical=v,horizontal=h,window=window,footer=box(s.close_button)))
         assert table.winfo_ismapped() and t[2]>100 and t[3]>20
@@ -255,7 +259,10 @@ def test_timesheet_exclusive_expanding_views_and_accessible_footer(ordinary,size
 
 def test_manual_zero_committed_receipt_remains_until_explicit_return_and_history(ordinary):
     app,_,_=ordinary;p=project(app);key=task(app,p);s=sheet(app);before=facts(app)
-    assert s.manual_polr();assert s.refresh_polr();pump(app.root,lambda:s.polr_ready)
+    assert s.manual_polr()
+    assert s.polr_task_control.current() == -1
+    s.polr_task_control.current(s.polr_task_choices.index(key))
+    assert s.refresh_polr();pump(app.root,lambda:s.polr_ready)
     s.polr_hours.set('0.00');assert s.confirm_polr();request=app.pending
     pump(app.root,lambda:app.pending is None and s._polr_completed and not s.polr_tokens)
     batch=request.args()['batch_id']
@@ -294,7 +301,13 @@ def test_registered_report_saved_loaded_exclusively_after_real_restart_without_f
         assert loaded.candidate==replace(candidate,preferred_destination=str(target))
         assert loaded.candidate.report_utf8==candidate.report_utf8 and loaded.candidate.report_sha256==candidate.report_sha256
         assert not loaded.saved_panel.winfo_ismapped()
-        assert candidate.export_id in loaded.context.cget('text') and not target.exists()
+        assert candidate.export_id not in loaded.context.cget('text') and not target.exists()
+        assert 'Saved' in loaded.context.cget('text') and loaded.sheet_grid.canvas.winfo_ismapped()
+        assert loaded.sheet_grid.page == candidate.weeks()[0]
+        loaded.text_button.invoke()
+        fresh_root.update()
+        assert loaded.report.winfo_ismapped() and loaded.report.get('1.0','end-1c') == candidate.report_text
+        assert not loaded.save()
         assert facts(fresh.app)==before
         assert loaded.review_polr();pump(fresh_root,lambda:loaded.polr_ready)
         assert loaded.polr_selected and all(r['suggested_quarters']>0 for k,r in ((k,r) for k,r in loaded.polr_mapping.items()) if (r['task_id'],r['work_date']) in loaded.polr_selected)

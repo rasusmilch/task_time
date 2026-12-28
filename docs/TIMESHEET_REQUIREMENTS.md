@@ -76,10 +76,39 @@ Sunday=6, with reviewed-prior mutation. It never rewrites work or frozen reports
 One TimesheetWindow has four primary sections: Timesheet, Reconciliation, Saved
 Reports and Confirmation History. One exclusive growing content host and permanent
 Close footer use 980x740 default and 800x620 minimum geometry. Tables grow, and
-adjacent vertical/horizontal scrollbars keep UUIDs, dates, actions and status reachable.
+adjacent scrollbars keep full names, dates and amounts reachable.
 Fresh opening shows This week/All tasks with explicit Preview. Reconciliation and
 Manual confirmation need no Preview or saved report. Navigation performs worker-owned
 read snapshots without mutation Requests or a second writer.
+
+### Weekly presentation
+
+Show one week at a time in the applied range. Preserve seven civil dates and
+mark excluded positions with a shaded dash. Allocate first over the full week.
+Partial totals include only requested dates. Label current and future periods
+provisional. A partial view cannot establish complete coverage. Save includes
+all requested weeks regardless of paging, expansion or selection highlight.
+Only explicit Preview enables Save. Input changes invalidate that readiness.
+
+Use the same expanded nested project and task order in both grids and the file.
+Projects precede tasks among siblings, then creation instant and stable identity
+break ties. Disambiguate duplicate siblings locally before filtering. Show each
+connecting ancestor once. A task row owns only its direct work, even if it now
+has children. Include archived work and retain the complete selected scope for
+validation. The nested Selected picker selects individual tasks only.
+
+Timesheet shows positive exact work or suggestions. A worked day receiving no
+quarter shows 0.00. Reconciliation adds explicit confirmations, unavailable
+cells and saved comparison differences. Display Suggested and Actual separately.
+Needs review retains whole in-range task weeks with unresolved cells or comparison
+issues. Keep unfiltered top counts and totals. The filtered footer sums retained
+direct rows once, even when collapsed. Row focus never implies a day. Reveal zero
+source rows on demand without losing checked rows or required acknowledgements.
+
+View export text shows the whole frozen document with local sessions, notes and
+change history. Disclose the sensitive content near Save. Keep primary tables and
+pickers free of technical identifiers. The success acknowledgement and deliberate
+history detail retain explicit evidence identity.
 
 A frozen report is distinct from a fresh Preview. Save registers exact dates,
 cutoff, task/project UUID/name snapshots, full-week basis, values and UTF-8 bytes

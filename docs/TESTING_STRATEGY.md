@@ -22,6 +22,16 @@ current acceptance evidence. Git history retains the removed implementations.
 | [test_startup.py](../tests/test_startup.py) | Cancel/error handling and actual source-launch child processes with fresh roots/workers. |
 | [test_timekeeping.py](../tests/test_timekeeping.py), [test_polr_allocation.py](../tests/test_polr_allocation.py) | Useful retained pure integer/time/DST/allocation controls, free of obsolete runtime dependencies. |
 
+[Chicago fixture](../tests/report_example.py) supplies the independent October
+19–25, 2026 example. [Weekly tests](../tests/test_weekly.py) exercise amounts,
+attribution, visible hierarchy, large catalogs and audit scope.
+[Registration tests](../tests/test_report_integrity.py) cover authoritative
+checks, uncertainty, corruption, restart and older committed schema-5 bytes.
+[Connected weekly tests](../tests/test_weekly_ui.py) exercise actual worker reads,
+selection, navigation, actions and file output. On a dedicated X display, setting
+CHRONICLE_CAPTURE to a fresh external directory additionally captures native
+window pixels with test-only Pillow and saves a copy of the materialized file.
+
 [conftest.py](../tests/conftest.py) builds Requests over actual SQLiteStore and
 RuntimeService. It never implements a transaction coordinator or synthetic readiness.
 SQL corruption controls operate only on disposable files, restoring guards when the

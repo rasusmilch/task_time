@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Align Timesheet and Reconciliation in weekly task grids. Add individual task
+  selection, review filtering, daily comparisons and exact text inspection.
+  Include local sessions, notes and scoped change history in one frozen UTF-8
+  export. Bind the hierarchy and immutable work references to the protected
+  registration request. Keep schema 5, allocation and explicit confirmation
+  unchanged. Implementation awaits independent review.
+
 - Replace the multi-generation development tree with one schema-5 Chronicle
   application. Consolidate the accepted SQL, domain algorithms and independent
   semantic checks into current modules; remove task_timer, historical schema paths,

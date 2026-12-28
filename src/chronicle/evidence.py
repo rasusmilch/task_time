@@ -153,6 +153,7 @@ class WorkChronology:
 
     def __init__(self, facts):
         self.facts = facts
+        self.sequences = {r['request_id']: r['commit_seq'] for r in facts['committed_requests']}
         self.zone = load_zone(facts['dataset_meta'][0]['timezone'])
         self.active = None
         self.entries = {}
@@ -251,7 +252,13 @@ class WorkChronology:
             self.dismissed = day
         elif op == 'register_timesheet_export':
             from .timesheet import from_content
-            value = from_content(a['candidate'], check_render=False)
+            value = from_content(a['candidate'], committed=True)
+            if value.report_context is not None:
+                from .report_history import snapshot
+                from .timesheet import verify_inputs
+                history = snapshot(self.facts, self.sequences[request.request_id])
+                verify_inputs(value, list(tasks.values()), list(projects.values()), history, self.week_start)
+                return
             ids = {t.task_id for t in value.tasks}
             if value.scope_kind == 'all' and ids != set(tasks):
                 raise ValueError('Frozen All scope omits historical task identities')
@@ -294,6 +301,8 @@ def verify_transaction(c):
         raise ValueError('Unexpected table coverage')
     reporting.dismissed_date(c)
     assert_lifecycle(c)
+    if c.execute("SELECT count(*) FROM committed_requests WHERE operation='register_timesheet_export'").fetchone()[0] != c.execute('SELECT count(*) FROM timesheet_exports').fetchone()[0]:
+        raise ValueError('Export receipt coverage differs')
     for row in c.execute('SELECT export_id FROM timesheet_exports'):
         reporting.read_export(c, row[0])
     reporting.assert_confirmations(c)

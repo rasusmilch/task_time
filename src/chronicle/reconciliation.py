@@ -29,13 +29,6 @@ def coverage(cells):
                 complete=not (counts['UNKNOWN'] or counts['MISMATCH'] or counts['UNAVAILABLE']))
 
 
-def adjustment_text(value):
-    amount(value)
-    minutes, rest = divmod(value, 60_000_000)
-    seconds, micros = divmod(rest, 1_000_000)
-    return f'{minutes} minutes, {seconds} seconds' + (f', {micros} microseconds' if micros else '')
-
-
 def project(*, dataset_id, cutoff_utc_us, timezone, week_start, tasks, projects, work, active,
             current, period='this_week', start_date=None, end_date=None, scope_kind='all',
             task_ids=(), source=None, source_seq=None):
@@ -94,8 +87,10 @@ def project(*, dataset_id, cutoff_utc_us, timezone, week_start, tasks, projects,
             coverage=counts,visible_coverage=coverage(c for c in cells if first<=c['work_date']<=last),
             full_scope=full,review_complete=full and counts['complete']))
     cross=[]
-    for start in visible_weeks:
-        members=[w for w in weeks if w['week_start_date']==start]
+    members_by_week = {start: [] for start in visible_weeks}
+    for w in weeks:
+        members_by_week[w['week_start_date']].append(w)
+    for start, members in members_by_week.items():
         counts={k:sum(w['coverage'][k] for w in members) for k in (*CLASSIFICATIONS,'applicable','outstanding')}
         counts['complete']=all(w['coverage']['complete'] for w in members)
         cross.append(dict(week_start_date=start,week_end_date=complete_week(start)[-1],
@@ -120,7 +115,15 @@ def project(*, dataset_id, cutoff_utc_us, timezone, week_start, tasks, projects,
                 confirmed_quarters=None if prior is None else prior['quarters'],current_batch_id=None if prior is None else prior['batch_id'],flags=flags))
         comparison=dict(export_id=source.export_id,frozen_week_start=source.week_start,
             current_week_start=week_start,start_date=source.start_date,end_date=source.end_date,cells=compared)
+    from .weekly import hierarchy, project_weeks
+    nodes = hierarchy(tasks, projects, requested)
+    pages = project_weeks(nodes, basis, first, last, week_start,
+        week_dates(cutoff_utc_us, zone, week_start)[0].isoformat(),
+        current={(d['task_id'], d['work_date']): d for ds in grouped.values() for d in ds},
+        compared={(d['task_id'], d['work_date']): d for d in comparison['cells']} if comparison else None)
     counts=coverage(daily)
+    if first != visible_weeks[0] or last != complete_week(visible_weeks[-1])[-1]:
+        counts['complete'] = False
     return dict(dataset_id=dataset_id,cutoff_utc_us=cutoff_utc_us,timezone=timezone,week_start=week_start,
         period=period,start_date=first,end_date=last,scope_kind=scope_kind,selected_task_ids=sorted(task_ids),
         tasks=[asdict(t) for t in labels],daily_cells=daily,task_weeks=weeks,cross_task_weeks=cross,
@@ -129,7 +132,7 @@ def project(*, dataset_id, cutoff_utc_us, timezone, week_start, tasks, projects,
             suggested_quarters=amount(sum(c['suggested_quarters'] for c in daily)),
             known_confirmed_quarters=amount(sum(c['confirmed_quarters'] or 0 for c in daily))),
         coverage=counts,outstanding_counts={k:counts[k] for k in ('UNKNOWN','MISMATCH','outstanding')},
-        source_comparison=comparison)
+        source_comparison=comparison, pages=pages)
 
 
 def reminder_periods(cutoff, zone, weekday):

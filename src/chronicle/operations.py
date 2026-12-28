@@ -6,7 +6,7 @@ from .task_services import check, apply_task_operation, OPERATIONS as TASK_OPERA
 from .project_services import apply_project_operation, OPERATIONS as PROJECT_OPERATIONS
 from .project_lifecycle import apply_lifecycle_operation, OPERATIONS as LIFECYCLE_OPERATIONS
 from .hierarchy import ProjectForest
-from .records import StaleState, uuid_text
+from .records import StaleState
 from .timekeeping import load_zone, instant
 
 def recordable(c, task_id):
@@ -16,9 +16,6 @@ def recordable(c, task_id):
 
 def apply_operation(c, request, dataset_id):
     check(c, request, dataset_id)
-    if request.operation == 'register_timesheet_export':
-        validate_export(c, request.args().get('candidate'))
-    'Shared operation dispatch after explicit version-specific entry admission.'
     from .recording_services import FIELDS, apply_common
     from .templates import OPERATIONS as TEMPLATE_OPERATIONS
     from .template_services import apply_template_operation
@@ -62,7 +59,10 @@ def read_state(c, dataset_id, *, cutoff_utc_us):
 
 def reconciliation(c, dataset_id, *, cutoff_utc_us, **options):
     from .reconciliation import project
-    state = read_state(c, dataset_id, cutoff_utc_us=cutoff_utc_us)
+    state = dict(c.execute('SELECT * FROM dataset_meta').fetchone())
+    state.update(tasks=schema._rows(c, 'tasks'), projects=schema._rows(c, 'projects'))
+    active = c.execute('SELECT * FROM active_timer').fetchone()
+    state['active'] = dict(active) if active else None
     work = [dict(r) for r in c.execute('SELECT e.task_id,r.* FROM work_entries e JOIN work_revisions r ON r.entry_id=e.entry_id AND r.revision=e.current_revision WHERE r.is_deleted=0')]
     from . import reporting
     current, _ = reporting.confirmation_state(c)
@@ -94,16 +94,3 @@ def reminder(c, dataset_id, *, cutoff_utc_us):
         unavailable['calculation_error'] = error
         return unavailable
     return reminder_status(report, dismissed)
-
-def validate_export(c, candidate):
-    """Reviewed ownership at registration; existing frozen math stays authoritative."""
-    from .timesheet import from_content
-    value = from_content(candidate)
-    tasks = {r['task_id']: r for r in c.execute('SELECT * FROM tasks')}
-    projects = {r[0] for r in c.execute('SELECT project_id FROM projects')}
-    if value.scope_kind == 'all' and {t.task_id for t in value.tasks} != set(tasks):
-        raise ValueError('Frozen All scope must contain every reviewed task')
-    for task in value.tasks:
-        uuid_text(task.project_id)
-        if task.task_id not in tasks or task.project_id not in projects or tasks[task.task_id]['project_id'] != task.project_id:
-            raise ValueError('Frozen task/project differs at registration')
