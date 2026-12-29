@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Isolate source-launch tests in disposable profiles. Verify that remembered
+  startup chooses the saved dataset over a valid default and that explicit
+  Open and Create leave the launcher preference untouched.
+
 - Distinguish POL-R choices with quoted parent names and separate archive
   indicators. Show the saved path when new duplicates appear. Check the
   frozen display and work context against a separate digest on every new

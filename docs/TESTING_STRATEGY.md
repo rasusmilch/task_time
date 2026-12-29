@@ -19,7 +19,7 @@ current acceptance evidence. Git history retains the removed implementations.
 | [test_evidence.py](../tests/test_evidence.py) | Corruption refusal and independent current receipt reconstruction without mutation implementation calls. |
 | [test_worker.py](../tests/test_worker.py) | Actual worker/store ownership, serialized requests, semantic readiness, unresolved isolation and cleanup. |
 | [test_ui.py](../tests/test_ui.py) | Actual startup handoff, explicit-project task dialog, modal/focus lifecycle, Main/Mini/Move/Apply/Archived and Timesheet/POL-R behavior on real Tk. |
-| [test_startup.py](../tests/test_startup.py) | Cancel/error handling and actual source-launch child processes with fresh roots/workers. |
+| [test_startup.py](../tests/test_startup.py) | Cancel/error handling, profile containment, remembered selection versus a valid default, explicit Open and Create in real source processes. |
 | [test_timekeeping.py](../tests/test_timekeeping.py), [test_polr_allocation.py](../tests/test_polr_allocation.py) | Useful retained pure integer/time/DST/allocation controls, free of obsolete runtime dependencies. |
 
 [Chicago fixture](../tests/report_example.py) supplies the independent October
@@ -77,3 +77,26 @@ No historical native focus driver or runner is current schema-5 qualification. L
 SQLite and X11 passes do not establish Windows GUI/NTFS, actual Sleep or employer POL-R
 policy acceptance. Native validation requires separately reviewed current evidence.
 No system configuration, personal desktop or user database is changed for tests.
+
+### Source-launch isolation
+
+Use a fresh test-owned temporary tree per mode and a dedicated managed session.
+The parent and [private child](../tests/_startup_child.py) check the real resolver
+against paths derived from the test root before seeding or launching. The child
+receives that root and mode separately from its limited environment. Keep the
+profile bases, datasets, preference and temporary files disposable. Never use a
+personal profile, a dummy DISPLAY or capture settings for these tests.
+
+The remembered case must read and open the saved nondefault UUID and complete
+the real writer after verified handoff. Explicit Open and Create must bypass
+discovery and leave the unrelated preference intact. Inspect the child event
+stream separately from parent preparation and readback. Require the initial
+report, ordinary close, stopped worker, zero exit and matching independent
+reopen. Retain partial output on deadline or failure. A caught refusal still
+fails the case. Only the precise missing-display error from real Tk on an
+unconfigured X host permits a source-process display skip.
+
+`test_launcher_storage_routes` and `test_launcher_containment` run headlessly.
+They check explicit resolver inputs and guarded refusals before access. Windows,
+macOS, XDG and Unix home routing on Linux establish no native behavior on
+another OS. No Windows execution or qualification follows from these tests.
