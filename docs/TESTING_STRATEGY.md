@@ -50,6 +50,12 @@ Inspect both Bench paths, saved Debug after a new duplicate and both archive
 columns at 980×740 and 800×620. Match each single-cell batch against a separate
 read-only SQLite connection for task, date and absolute quarters.
 
+Run `test_polr_explicit_return` in [test_ui.py](../tests/test_ui.py) on managed
+Tk. Exercise Close, the window protocol, Escape and direct close separately
+after Manual and registered Source commits. Check the visible UUID, local grab
+and single durable batch through Return and History. Cover lost acknowledgement,
+follow-up rendering failure and restoration of applied scope and unapplied drafts.
+
 [conftest.py](../tests/conftest.py) builds Requests over actual SQLiteStore and
 RuntimeService. It never implements a transaction coordinator or synthetic readiness.
 SQL corruption controls operate only on disposable files, restoring guards when the

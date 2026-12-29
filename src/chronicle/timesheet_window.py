@@ -347,7 +347,7 @@ class TimesheetWindow:
         self.reconciliation_controls()
         for button in self.primary_buttons:
             button.configure(state='normal' if self._can_transition() else 'disabled')
-        self.close_button.configure(state='disabled' if busy or not self.can_leave_attempt() or (self._review_active() and (not self._polr_completed)) else 'normal')
+        self.close_button.configure(state='disabled' if busy or not self.can_leave_attempt() or self._review_active() else 'normal')
 
     def selection_changed(self):
         selected = tuple(sorted(k for k in self.tasks.selection() if k in self.task_names))
@@ -1793,7 +1793,7 @@ class TimesheetWindow:
         if self.disposed or self.window is None:
             return True
         if not force:
-            if self.is_busy() or (self._review_active() and (not self._polr_completed)):
+            if self.is_busy() or self._review_active():
                 return False
             attempt = self.owner._timesheet_attempt
             if attempt is not None and attempt.registration == 'unverified':

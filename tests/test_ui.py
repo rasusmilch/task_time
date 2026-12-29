@@ -285,6 +285,216 @@ def test_manual_zero_committed_receipt_remains_until_explicit_return_and_history
     assert s.close() and not app.root.errors
 
 
+def _review_absolute(app, s, mode, task_id, day, target, monkeypatch):
+    if mode == 'manual':
+        assert s.open_reconciliation()
+        pump(app.root, lambda: s.reconciliation_current)
+        grid = s.recon_grid
+        grid.canvas.event_generate('<Button-1>', x=grid.left + grid.col + 10,
+                                   y=grid.header + grid.row_height + 10)
+        app.root.update()
+        assert grid.selection == (task_id, day)
+        s.reconciliation_period.set('Custom')
+        s.reconciliation_start.set('2026-10-01')
+        s.reconciliation_end.set('2026-10-02')
+        assert s.reconciliation_manual_action()
+        s.polr_task_control.current(s.polr_task_choices.index(task_id))
+        s.polr_date.set(day)
+        assert s.refresh_polr()
+        pump(app.root, lambda: s.polr_ready)
+        s.polr_hours.set('1.25')
+    else:
+        assert s.refresh_preview()
+        pump(app.root, lambda: s.current)
+        monkeypatch.setattr('chronicle.timesheet_window.filedialog.asksaveasfilename',
+                            lambda **kw: str(target))
+        assert s.save()
+        pump(app.root, lambda: app._timesheet_attempt is not None
+             and app._timesheet_attempt.saved_path is not None)
+        assert target.read_bytes() == s.candidate.report_utf8
+        assert s.review_polr()
+        pump(app.root, lambda: s.polr_ready)
+        assert s.polr_selected == {(task_id, day)}
+    assert s.polr_defer_button.cget('text') == ('Cancel' if mode == 'manual' else 'Defer / Review later')
+    assert s.polr_defer_button.instate(['!disabled'])
+    assert s.close_button.instate(['disabled']) and s.close() is False
+
+
+def _commit_absolute(app, s, fault, monkeypatch):
+    from chronicle.sqlite_store import SQLiteStore
+
+    with monkeypatch.context() as patch:
+        if fault == 'retry':
+            commit = SQLiteStore._commit
+            lost = OSError('Lost confirmation acknowledgement')
+
+            def lose_ack(store, connection):
+                commit(store, connection)
+                raise lost
+
+            patch.setattr(SQLiteStore, '_commit', lose_ack)
+        elif fault == 'render':
+            failure = RuntimeError('Follow-up day rendering failed')
+
+            def fail_render(day):
+                assert app._polr_submission.outcome.status == 'committed'
+                raise failure
+
+            patch.setattr(s, '_show_day_status', fail_render)
+
+        s.polr_confirm_button.invoke()
+        request, submission = app.pending, app._polr_submission
+        assert app.executing and submission.request is request and submission.origin is s
+        assert not s.close() and not s.defer_polr() and not s.confirm_polr()
+        app.request_close()
+        assert app.timesheet is s and app.pending is request and not app.closing
+        if fault == 'retry':
+            pump(app.root, lambda: submission.outcome is not None)
+            assert submission.outcome.status == 'unverified' and app.root.errors == [lost]
+            app.root.errors.pop()
+            assert not s.close() and not s.defer_polr() and not s.confirm_polr()
+            assert app.pending is request and s.retry_polr()
+            assert app.pending is submission.request is request
+        pump(app.root, lambda: app.pending is None and s._polr_completed and not s.polr_tokens)
+        if fault == 'render':
+            assert app.root.errors == [failure] and str(failure) in s.polr_status.cget('text')
+            app.root.errors.pop()
+    settled(app)
+    assert app._polr_submission is submission and submission.outcome.status == 'committed'
+    return submission
+
+
+def _observe_absolute(app, before, submission, mode, candidate, key, day):
+    outcome, args = submission.outcome, submission.request.args()
+    batch = args['batch_id']
+    assert outcome.result == {'batch_id': batch, 'cell_count': 1}
+    assert args['mode'] == mode
+    if mode == 'manual':
+        row, = args['manual_cells']
+        quarters = row['confirmed_quarters']
+        assert quarters == 5 and args['source_export_id'] is None
+    else:
+        assert args['source_export_id'] == candidate.export_id
+        assert args['selected_keys'] == [{'task_id': key, 'work_date': day}]
+        row, = [r for r in args['reviewed_rows'] if (r['task_id'], r['work_date']) == (key, day)]
+        quarters = row['suggested_quarters']
+        assert quarters == 3
+    assert (row['task_id'], row['work_date']) == (key, day)
+    after = facts(app)
+    assert len(after['committed_requests']) == len(before['committed_requests']) + 1
+    assert after['polr_confirmation_batches'] == before['polr_confirmation_batches'] + [
+        (batch, submission.request.request_id, submission.request.action_utc_us, args['source_export_id'], mode)]
+    assert after['polr_confirmation_cells'] == before['polr_confirmation_cells'] + [
+        (batch, key, day, quarters, None, None, 0)]
+
+    return after, dict(mode=mode, request_id=submission.request.request_id,
+                       requested=[batch, row['task_id'], row['work_date'], quarters],
+                       outcome=outcome.result, stored=after['polr_confirmation_cells'][-1][:4])
+
+
+@pytest.mark.parametrize('mode,route,fault', [
+    (mode, route, None) for mode in ('manual', 'source')
+    for route in ('footer', 'wm', 'escape', 'direct')
+] + [('source', 'direct', 'render'), ('manual', 'direct', 'retry')])
+def test_polr_explicit_return(ordinary, tmp_path, monkeypatch, mode, route, fault):
+    from unittest.mock import Mock
+    from chronicle.timesheet_window import TimesheetWindow
+
+    # Observe delivery through Tk's registered commands, including a refused close.
+    calls = []
+    close = TimesheetWindow.close
+
+    def observe_close(window, **kwargs):
+        result = close(window, **kwargs)
+        calls.append((window, kwargs, result))
+        return result
+
+    monkeypatch.setattr(TimesheetWindow, 'close', observe_close)
+    app, _, _ = ordinary
+    key, day = task(app, project(app)), '2026-10-19'
+    submit(app, 'add_date_only_work', task_id=key, entry_id=uid(), work_date=day,
+           duration_text='0:45', comment='Saved suggestion')
+    app.root.grab_set()
+    app.tree.focus_set()
+    app.root.update()
+    s = sheet(app)
+    window, target = s.window, tmp_path / 'report.txt'
+    _review_absolute(app, s, mode, key, day, target, monkeypatch)
+    origin, candidate = deepcopy(s.return_context), s.candidate
+    before = facts(app)
+    submission = _commit_absolute(app, s, fault, monkeypatch)
+    after, observation = _observe_absolute(app, before, submission, mode, candidate, key, day)
+    outcome = submission.outcome
+    batch = outcome.result['batch_id']
+    quarters = observation['stored'][3]
+    receipt = 'Committed confirmation ' + batch
+    assert s.polr_explanation.winfo_viewable() and receipt in s.polr_explanation.cget('text')
+    observation['status'] = s.polr_status.cget('text')
+    calls.clear()
+    leave = Mock(wraps=s.confirm_leave)
+    with monkeypatch.context() as patch:
+        patch.setattr(s, 'confirm_leave', leave)
+        if route == 'footer':
+            s.close_button.invoke()
+        elif route == 'wm':
+            window.tk.call(window.protocol('WM_DELETE_WINDOW'))
+        elif route == 'escape':
+            assert s.picker is None
+            s.polr_defer_button.focus_set()
+            pump(app.root, lambda: window.focus_get() is s.polr_defer_button)
+            s.polr_defer_button.event_generate('<Escape>')
+        else:
+            s.close()
+        app.root.update()
+    live = app.timesheet is s and s.window is window and window.winfo_viewable()
+    owned = app._polr_submission is submission and submission.outcome is outcome
+    observation.update(route=route, fault=fault, close_results=[result for _, _, result in calls],
+                       live=bool(live), owned=owned)
+    (tmp_path / 'confirmation.json').write_text(json.dumps(observation), encoding='utf-8')
+    assert live and owned, observation
+    assert calls == ([] if route == 'footer' else [(s, {}, False)])
+    leave.assert_not_called()
+    assert app.root.grab_current() is window and window.grab_status() == 'local'
+    assert s.mode == 'confirmation_' + mode and s.return_context == origin
+    assert s.polr_explanation.winfo_viewable() and receipt in s.polr_explanation.cget('text')
+    assert s.polr_confirm_button.instate(['disabled']) and not s.confirm_polr() and not s.refresh_polr()
+    assert all(b.instate(['disabled']) for b in (*s.primary_buttons, s.close_button))
+    assert not s.show_timesheet() and not s.open_reconciliation()
+    assert not s.saved_reports() and not s.confirmation_history()
+    assert facts(app) == after and not app.root.errors
+
+    destination = 'Reconciliation' if mode == 'manual' else 'Timesheet'
+    assert s.polr_defer_button.cget('text') == 'Return to ' + destination
+    s.polr_defer_button.invoke()
+    assert s.mode == origin['mode'] and s.return_context is None
+    if mode == 'manual':
+        pump(app.root, lambda: s.reconciliation_current)
+        applied = dict(origin['applied'], cutoff_utc_us=s.reconciliation_applied['cutoff_utc_us'])
+        assert s.reconciliation_applied == applied and s.recon_grid.selection == (key, day)
+        assert s.reconciliation_period.get() == 'Custom'
+        assert (s.reconciliation_start.get(), s.reconciliation_end.get()) == ('2026-10-01', '2026-10-02')
+    else:
+        assert s.mode == 'preview' and s.candidate is candidate
+        assert target.read_bytes() == candidate.report_utf8
+    assert s.close_button.instate(['!disabled']) and facts(app) == after
+    s.close_button.invoke()
+    pump(app.root, lambda: app.timesheet is None)
+    assert app.root.focus_get() is app.tree and app.root.grab_current() is app.root
+    app.root.grab_release()
+    assert app._polr_submission is None
+    history = sheet(app)
+    assert history.confirmation_history()
+    pump(app.root, lambda: not history.polr_tokens)
+    history.polr_tree.selection_set(batch)
+    assert history.load_polr_batch()
+    pump(app.root, lambda: not history.polr_tokens)
+    detail = history.polr_detail.get('1.0', 'end')
+    assert batch in detail and f'{key} / {day}: {quarters / 4:.2f}' in detail
+    assert history.close()
+    settled(app)
+    assert facts(app) == after
+
+
 def test_registered_report_saved_loaded_exclusively_after_real_restart_without_file(ordinary,monkeypatch,tmp_path):
     app,flow,places=ordinary;p=project(app);key=task(app,p)
     submit(app,'add_date_only_work',task_id=key,entry_id=uid(),work_date='2026-10-19',duration_text='1:08',comment='Frozen source')

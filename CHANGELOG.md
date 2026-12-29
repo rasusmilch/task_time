@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the committed POL-R batch ID visible in Manual and saved report
+  reviews until explicit Return. Close, the window X and Escape leave the
+  receipt open, even if the follow-up display fails.
+
 - Isolate source-launch tests in disposable profiles. Verify that remembered
   startup chooses the saved dataset over a valid default and that explicit
   Open and Create leave the launcher preference untouched.
