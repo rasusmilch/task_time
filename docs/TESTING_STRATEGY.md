@@ -106,3 +106,77 @@ unconfigured X host permits a source-process display skip.
 They check explicit resolver inputs and guarded refusals before access. Windows,
 macOS, XDG and Unix home routing on Linux establish no native behavior on
 another OS. No Windows execution or qualification follows from these tests.
+
+### Bounded Windows storage check
+
+The [operator command](../RUNNING.md#optional-windows-storage-check) is separate
+from application launch. Its [controller](../scripts/qualify_windows_storage.py)
+uses the standard library. The supplied commit must be the one reviewed child
+of 0d4127f5bee5ff0f6deb2ae2370fcb007682a94c. The operator must trust the
+bootstrap, interpreter, installed packages and local Git installation before
+invocation. The command cannot establish workplace permission, absence of
+sync agents or exclusive control against another writer with equivalent rights.
+
+* [Windows admission](../scripts/_storage_windows.py) checks build, architecture,
+  elevation, fixed NTFS mappings, path components, known redirects and the
+  private owner's access list. It binds cmd/git.exe under the machine's
+  registered Git for Windows installation (Program Files/Git if unregistered),
+  checks the interpreter image and environment, and holds a named mutex.
+  Unsupported ACLs, token or job restrictions, nonstandard installations and
+  uncertain identities can refuse the run. No fallback or ACL change occurs.
+* [Local source checks](../scripts/_storage_source.py) require an ordinary full
+  clone with a local .git directory, simple configuration, the exact HTTPS
+  origin and clean feature/chronicle-rewrite. They verify commit, tree and
+  blob bytes and the complete path delta, allowing whole-file LF to CRLF
+  checkout conversion. Helper pins in the trusted entry are SHA-256 of LF
+  source bytes. Only regular Git blobs enter the short snapshot. The source
+  and snapshot are rechecked during finalization when safe.
+* The [fixed inventory](../scripts/_storage_cases.py) runs once in groups of
+  11 and 6. Isolated children add explicit package and snapshot paths without
+  site initialization. They check compilation, import origins and time zones,
+  without opening Tk. The observer admits exact collection and records the
+  ordered stages to a pre-opened stream. The controller owns the output
+  handles and checks completed events, native exit, JUnit, console and the
+  Chicago test's own original and exclusive copy.
+* Compared with the six manual blocks, the single invocation allows a trusted
+  standalone or virtual interpreter and either PowerShell host. It automates
+  the gates, stops at the first problem and bounds child lifetime from creation
+  with a private kill-on-close job. A failed group prevents the next group.
+  The 240 UTF-16 unit path budget includes temporary, journal and staging names.
+  The runner never searches for a user dataset.
+
+The initial limits in seconds are 120 through runtime admission, 30 per Git
+command, 180 per group, 90 without meaningful child progress, 15 for cleanup,
+60 for final checks and delivery, and 600 overall with cleanup and reporting
+reserved. A watchdog reports elapsed and idle time independently of the
+worker. Blocking kernel, storage, console and process creation calls cannot
+always be interrupted synchronously. Late success cannot establish a pass.
+Uncertain cleanup prevents delivery. Preserve ambiguous files for local review.
+
+The [evidence format](../scripts/_storage_evidence.py) uses schema 1. Fixed
+summary fields distinguish the first cause, subsequent evidence problems,
+verified groups and unverified scope. All 17 case rows distinguish unfinished
+work from work never started. Only validated event fields and the byte-pinned
+synthetic report are eligible. The checksum list covers every other member.
+The controller checks the exact archive twice and records actual delivery
+separately in the private run and terminal. Never share the raw directory,
+including the snapshot, logs, databases, paths or JUnit.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Both groups, Chicago bytes, cleanup, recheck and delivery verified |
+| 1 | Admitted behavioral assertion failed with verified diagnostics |
+| 2 | Invocation or prerequisite blocked before the selection |
+| 3 | Incomplete harness, evidence, cleanup, source or delivery |
+| 4 | Deadline or cancellation with verified cleanup and diagnostic delivery |
+
+The [runner controls](../tests/test_windows_storage_runner.py) use disposable
+local repositories and real children. PORTABLE samples include synthetic
+fixture commit identities and a deliberate failure. Count the ordinary
+selectors separately. Linux process groups do not exercise native job objects.
+Windows host admission, ACLs, path and interpreter behavior, both PowerShell
+hosts, Git for Windows, nested job containment, shutdown and NTFS delivery
+remain unverified until observed there. A future pass covers only those 17
+assertions on that installation. Independent process exclusion, raw Windows
+file identity, launcher, focus, dialogs, layout, clock, sleep and power loss
+remain outside scope. Stage 4 remains IN PROGRESS. Stage 5 remains NOT STARTED.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add an optional one-command Windows storage check for the current 17 store,
+  worker and frozen-report cases. Validate a private source snapshot, observe
+  both pytest groups and verify a sanitized review archive. Portable controls
+  cover the runner. Independent review and native qualification remain open.
+
 - Keep the committed POL-R batch ID visible in Manual and saved report
   reviews until explicit Return. Close, the window X and Escape leave the
   receipt open, even if the follow-up display fails.

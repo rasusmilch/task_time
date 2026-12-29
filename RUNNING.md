@@ -157,3 +157,29 @@ uncertain operation through its existing guarded action.
 Use only disposable test data. Native Windows GUI/filesystem behavior remains
 unverified by Linux tests. No historical focus runner qualifies this application.
 See [Testing](docs/TESTING_STRATEGY.md) for current commands and evidence scope.
+
+### Optional Windows storage check
+
+For review only until separately authorized. Use a trusted, clean, full local
+clone on the reviewed branch and commit. Review the bootstrap and command
+first. Use ordinary Windows 11 x64, non-elevated PowerShell 5.1 or 7, approved
+Git for Windows and x64 CPython 3.13–3.15 with tkinter,
+SQLite 3.37+, tzdata 2026.5 and pytest 8+ in that installation. From the
+repository root, substitute the reviewed 40-character commit, trusted standalone
+or venv python.exe and existing private test parent in this single command.
+
+~~~powershell
+& '.\.venv\Scripts\python.exe' -I -B -S '.\scripts\qualify_windows_storage.py' --expected-revision 'FULL_REVIEWED_RUNNER_COMMIT' --work-root 'C:\CQ'
+~~~
+
+C:\CQ is an example. You must have permission, exclusive control and short,
+local, unsynchronized NTFS paths. Keep the parent separate from source, tools
+and application data. Only your account, SYSTEM and local Administrators may
+have access. No prompts or desktop interaction are expected.
+
+Keep the entire run private. Only the exact Chronicle-Storage-*.zip identified
+with its digest in the final status is a candidate for manual review and
+permitted sharing. On refusal or interruption, preserve the first reason and
+private files. Do not retry automatically or share another file. A failure to
+launch, unsafe location or incomplete delivery can leave no review ZIP.
+See the [scope and limits](docs/TESTING_STRATEGY.md#bounded-windows-storage-check).
