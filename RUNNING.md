@@ -161,21 +161,27 @@ See [Testing](docs/TESTING_STRATEGY.md) for current commands and evidence scope.
 ### Optional Windows storage check
 
 For review only until separately authorized. Use a trusted, clean, full local
-clone on feature/chronicle-rewrite at the reviewed 4c commit. Review the bootstrap and command
-first. Use ordinary Windows 11 x64, non-elevated PowerShell 5.1 or 7, approved
-Git for Windows and x64 CPython 3.13–3.15 with tkinter,
-SQLite 3.37+, tzdata 2026.5 and pytest 8+ in that installation. From the
+clone on feature/chronicle-rewrite at the reviewed 4d commit. Review the
+bootstrap and command first. Use ordinary Windows 11 x64, non-elevated
+PowerShell 5.1 or 7, approved Git for Windows and x64 CPython 3.13–3.15
+with tkinter, SQLite 3.37+, tzdata 2026.5 and pytest 8+ in that installation. From the
 repository root, substitute the reviewed 40-character commit, trusted standalone
 or venv python.exe and existing private test parent in this single command.
 
 ~~~powershell
-& '.\.venv\Scripts\python.exe' -I -B -S '.\scripts\qualify_windows_storage.py' --expected-revision 'FULL_REVIEWED_4C_COMMIT' --work-root 'C:\CQ'
+& '.\.venv\Scripts\python.exe' -I -B -S '.\scripts\qualify_windows_storage.py' --expected-revision 'FULL_REVIEWED_4D_COMMIT' --work-root 'C:\CQ'
 ~~~
 
 C:\CQ is an example. You must have permission, exclusive control and short,
 local, unsynchronized NTFS paths. Keep the parent separate from source, tools
 and application data. Only your account, SYSTEM and local Administrators may
 have access. No prompts or desktop interaction are expected.
+
+Ctrl+C can cancel active work. Once the test decision is fixed, interruption
+while writing, closing or checking the private record can still prevent
+publication. Immediately after those checks the runner briefly protects one
+publication attempt and its result. Ctrl+C during that interval is too late
+to cancel. It cannot turn a failed attempt into a success.
 
 Keep the entire run private. Wait for the single final status. It identifies
 the first established cause, any later stop and whether cleanup was confirmed.
@@ -184,10 +190,11 @@ can leave a withheld ZIP. Numbered logs and `l/outcome.pending` are provisional.
 Only `l/outcome.json` can establish the private result after successful close
 and publication. Failed recording gives INCOMPLETE with OUTCOME and no ZIP.
 
-If the status is missing, says no ZIP, shows unconfirmed cleanup or disagrees
-with the exit or private result, retain everything privately. This also applies
-if the final record is missing. Otherwise only the exact Chronicle-Storage-*.zip
-named in the final status with a matching SHA-256 is eligible for manual
-inspection and permitted sharing. Never share the run directory, promote a
-pending file or automatically rerun the check.
+If reporting is interrupted, handler restoration fails or any result is
+uncertain, retain everything privately. The same applies if either final
+record is missing, the status says no ZIP, cleanup is unconfirmed or the
+status disagrees with the exit or private result. Otherwise only the
+exact `Chronicle-Storage-*.zip` named in the final status with a matching
+SHA-256 is eligible for manual inspection and permitted sharing. Never share
+the run directory, promote a pending file or automatically rerun the check.
 See the [scope and limits](docs/TESTING_STRATEGY.md#bounded-windows-storage-check).

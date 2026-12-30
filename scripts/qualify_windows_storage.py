@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import signal
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ from typing import NamedTuple
 # Pins of the helper blobs in the reviewed bootstrap, independent of local Git
 # configuration and sys.path. The complete revision is checked before pytest.
 PINS = {
-    '_storage_source': '1861abda8ae811a1fce1f885036f705d97260183c3f1a3583ffd4ca23a3e0d93',
+    '_storage_source': 'a555c85c826775ee67cb8083d3c7730b2d9b28cab714e956a62d253bc748c103',
     '_storage_cases': 'bdb81f2ca9f5695af2eac9c44546c0e97f5a09984c2067e5608b867374f2cbe6',
     '_storage_evidence': '024e0dfab92fc35ab389cb65bff10be23f27da7b0dafbde1465e4e3182c6542c',
     '_storage_windows': '97597747c6ee8e7be009aa4477739ee2ba7782081b4fabd21aa802bed89aef90',
@@ -97,6 +98,15 @@ class Decision(NamedTuple):
     cleanup: bool
 
 
+class ReportingError(RuntimeError):
+    """Publication is settled but the operator cannot rely on a normal status."""
+
+
+def _late_interrupt(signum, frame):
+    # Too late to cancel the one promotion attempt. Never replay this signal.
+    pass
+
+
 class PrivateOutcome:
     """One bound stream. Only promotion of the closed stage commits a result."""
     def __init__(self, target, bound):
@@ -130,7 +140,7 @@ class PrivateOutcome:
         require(src.identity(self.pending) == self.key, 'OUTCOME')
         src.fresh(self.target)
 
-    def commit(self, decision):
+    def stage(self, decision):
         code, reason, delivery = decision.result
         synced = False
         with self.stream as stream:
@@ -147,6 +157,8 @@ class PrivateOutcome:
             synced = True
         require(synced and stream.closed, 'OUTCOME')
         self.check_names()
+
+    def commit(self):
         if os.name == 'nt':
             os.rename(self.pending, self.target)  # Windows refuses replacement.
         else:
@@ -346,14 +358,38 @@ class Watch:
             self.reporting = True
             decision, outcome = self.decision, self.outcome
             required = self.required or (self.managed and decision.result[0] in (0, 1, 4))
+        if not required:
+            return self._complete(decision.result, decision.issue)
+
+        failed = (3, decision.first[1] if decision.first else 'OUTCOME', None)
+        restore = None
         try:
-            if required:
+            try:
                 require(outcome is not None, 'OUTCOME')
-                outcome.commit(decision)
-            result, issue = decision.result, decision.issue
-        except (Exception, KeyboardInterrupt):
-            result = (3, decision.first[1] if decision.first else 'OUTCOME', None)
-            issue = 'OUTCOME'
+                outcome.stage(decision)
+                require(threading.current_thread() is threading.main_thread(), 'OUTCOME')
+                previous = signal.getsignal(signal.SIGINT)
+                require(previous is not None, 'OUTCOME')
+                signal.signal(signal.SIGINT, _late_interrupt)
+                restore = previous
+            except (Exception, KeyboardInterrupt):
+                return self._complete(failed, 'OUTCOME')
+
+            # A successful OS call commits the exact staged tuple. Keep SIGINT
+            # protected across its return and both possible completion writes.
+            try:
+                outcome.commit()
+            except OSError:
+                return self._complete(failed, 'OUTCOME')
+            return self._complete(decision.result, decision.issue)
+        finally:
+            if restore is not None:
+                try:
+                    signal.signal(signal.SIGINT, restore)
+                except (Exception, KeyboardInterrupt) as exc:
+                    raise ReportingError('SIGINT restoration failed. Keep all files private.') from exc
+
+    def _complete(self, result, issue):
         with self.lock:
             self.issue, self.completion = issue, result
             return self.completion

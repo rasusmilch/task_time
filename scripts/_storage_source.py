@@ -7,8 +7,8 @@ from pathlib import Path, PureWindowsPath
 import re
 import stat
 
-BASE = '677264d5321be13cb66c561172cbdb22d12e4fea'
-BASE_TREE = '1be8bff594bade9ff69300e8b61d1d0c87eaedd6'
+BASE = '5f315a61a9b9cbd911a7c37c8f931ec24c521956'
+BASE_TREE = 'f0b1902f455380d9db5a9e45594408944b029b47'
 ORIGIN = 'https://github.com/rasusmilch/task_time.git'
 BRANCH = 'feature/chronicle-rewrite'
 ENTRY = 'scripts/qualify_windows_storage.py'

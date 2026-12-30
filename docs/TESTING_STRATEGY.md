@@ -112,8 +112,8 @@ another OS. No Windows execution or qualification follows from these tests.
 The [operator command](../RUNNING.md#optional-windows-storage-check) is separate
 from application launch. Its [controller](../scripts/qualify_windows_storage.py)
 uses the standard library. The independently supplied revision must have
-sole parent 677264d5321be13cb66c561172cbdb22d12e4fea with parent tree
-1be8bff594bade9ff69300e8b61d1d0c87eaedd6 for Task 4c. Both trees contain the
+sole parent 5f315a61a9b9cbd911a7c37c8f931ec24c521956 with parent tree
+f0b1902f455380d9db5a9e45594408944b029b47 for Task 4d. Both trees contain the
 same 92 regular paths. Exactly six files change contents. They are the
 controller, source helper, runner tests, RUNNING.md, this strategy and the
 root changelog. The evidence, Windows and inventory helpers remain byte-identical.
@@ -176,10 +176,21 @@ Failed recording yields exit 3, OUTCOME and no ZIP. An earlier cause and any
 cleanup uncertainty remain visible. No rollback, content reopen or retry is
 required. A foreign file never counts as this run's record.
 
+Ctrl+C retains ordinary cancellation semantics through host release and
+the timing decision. Staging, sync, close and the final identity and name
+checks remain interruptible. Only the reporting main thread then installs
+a temporary non-raising SIGINT handler. It consumes late signals without
+replay through one promotion attempt and the in-memory completion write.
+The successful filesystem operation commits the frozen result, including
+nonzero outcomes. Guard setup or promotion failure withholds the ZIP.
+The previous disposition is restored before terminal output. A restoration
+error interrupts reporting and leaves the installed decision intact.
+
 Disk and console cannot commit atomically. Retain everything privately on
-missing or inconsistent final status, absent record, uncertain cleanup or
-no ZIP. Never rerun automatically. Only the exact ZIP and digest named by
-agreeing final records can be considered for manual review and permitted sharing.
+any reporting anomaly, missing or inconsistent status, absent record,
+uncertain cleanup or no ZIP. Never rerun automatically. Only the exact ZIP and
+matching digest named by agreeing final records can be considered for manual
+review and permitted sharing.
 
 An assertion requires an exact passing prefix, a failed call with passing
 setup and teardown, matching JUnit identity and both exits 1. The ordered
@@ -209,17 +220,21 @@ The [runner controls](../tests/test_windows_storage_runner.py) use disposable
 local repositories and real children. Held rechecks after a verified assertion
 cover timeout and cancellation. A post-sync close fault, publication barrier,
 name collisions and substituted identities exercise final authority. Controls
-also cover late host release with controlled clocks,
-mutations of real assertion summaries, first and later failures in both groups,
-and exact helper discovery with conflicting imports. Only the guarded Windows
-tests execute the Windows helper. Discovery on Linux is a portable control.
+also cover late host release with controlled clocks, mutations of real assertion
+summaries, first and later failures in both groups, and exact helper discovery
+with conflicting imports. Isolated Linux children exercise real SIGINT during
+supervision, staging and promotion. They check signal delivery, refusal,
+nonzero decisions and handler restoration. Separate Cloud probes observe the
+real link return and Linux directory notification.
+Only the guarded Windows tests execute the Windows helper. Discovery on
+Linux is a portable control.
 Synthetic fixtures keep the unchanged helpers in the parent. Separately check
 the real commit and fetched copy with the published pins in disposable full
 clones. Count ordinary selectors separately. Linux process groups do not
 exercise native job objects.
-Windows host admission, ACLs, path and interpreter behavior, both PowerShell
-hosts, Git for Windows, nested job containment, shutdown and NTFS delivery
-remain unverified until observed there. A future pass covers only those 17
-assertions on that installation. Independent process exclusion, raw Windows
+Windows Ctrl+C delivery, host admission, ACLs, path and interpreter behavior,
+both PowerShell hosts, Git for Windows, nested job containment, shutdown
+and NTFS delivery remain unverified until observed there. A future pass covers
+only those 17 assertions on that installation. Independent process exclusion, raw Windows
 file identity, launcher, focus, dialogs, layout, clock, sleep and power loss
 remain outside scope. Stage 4 remains IN PROGRESS. Stage 5 remains NOT STARTED.

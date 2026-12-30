@@ -1570,3 +1570,281 @@ def reserved_stream_control(c, monkeypatch, mode, obs):
 @pytest.mark.parametrize('mode', ['close', 'recheck', 'cancel', 'success'])
 def test_recording_boundary(tmp_path, monkeypatch, mode):
     observe_recording(tmp_path, monkeypatch, mode)
+
+
+def interrupt_controller(tmp_path, patch, mode, send):
+    """Run full selection, a verified assertion, or a supervised cancellation."""
+    root, rev = fixture_repo(tmp_path, patch, 'assert False' if mode == 'assertion' else '')
+    c = make(tmp_path, root, rev)
+    w = c.watch
+    w.output = lambda text: None
+    if mode == 'active':
+        live = threading.Event()
+        check = w.check
+
+        class Stall(PortableJob):
+            def start(self, argv, *args):
+                group = 'g1' in argv
+                if group:
+                    argv = [sys.executable, '-I', '-B', '-S', '-c', 'import time;time.sleep(15)']
+                super().start(argv, *args)
+                if group:
+                    c.stalled = self.process
+                    live.set()
+
+        def cancel_active():
+            if threading.current_thread() is threading.main_thread() and live.is_set():
+                live.clear()
+                assert not w.frozen and w.phase == 'g1' and c.stalled.poll() is None
+                send('active')
+            check()
+
+        c.job = Stall
+        patch.setattr(w, 'check', cancel_active)
+    return c
+
+
+def incomplete_decision(target):
+    now = [0.]
+    w = runner.Watch(0, lambda: now[0], lambda text: None)
+    w.managed = True
+    w.reserve(target)
+    record = evidence.Record('a'*16, None)
+    w.transition('g1', 'test', record)
+    w.tick('finished', finished=True)
+    record.fail('g1', source.Stop('ASSERTION', 1))
+    w.propose(record, (1, 'ASSERTION', None))
+    w.cancel = 'CANCELLED'
+    now[0] = evidence.BUDGETS['cleanup']
+    w.settle()
+    assert w.decision.result == (3, 'ASSERTION', None) and not w.decision.cleanup
+    return w
+
+
+def signal_scenario(tmp_path, mode, patch):
+    """Only called in a fresh test interpreter. Verify actual delivery via the wakeup pipe."""
+    sig = signal.SIGINT
+    install, current = signal.signal, signal.getsignal
+    assert current(sig) is signal.default_int_handler
+    received, changes, sent, links = [], [], [], []
+
+    def custom(signum, frame):
+        received.append(signum)
+
+    if mode in ('before', 'custom_collision', 'assertion', 'restore'):
+        install(sig, custom)
+    elif mode in ('ignored', 'default'):
+        install(sig, signal.SIG_IGN if mode == 'ignored' else signal.SIG_DFL)
+    prior = current(sig)
+
+    def send(point):
+        sent.append(point)
+        signal.raise_signal(sig)
+
+    target = tmp_path/'outcome.json'
+    c = None
+    if mode in ('pass', 'stage', 'assertion', 'active'):
+        c = interrupt_controller(tmp_path, patch, mode, send)
+        w, target = c.watch, c.logs/'outcome.json'
+    elif mode in ('incomplete', 'unrestorable'):
+        w = incomplete_decision(target)
+    else:
+        w = successful_proposal(target)
+
+    def track(number, handler):
+        assert number == sig and threading.current_thread() is threading.main_thread()
+        assert w.frozen and w.outcome.stream.closed
+        if not changes:
+            assert w.completion is None and not target.exists()
+            changes.append('install')
+            if mode == 'setup':
+                raise ValueError('refused')
+        else:
+            assert handler is prior and w.completion is not None
+            changes.append('restore')
+            if mode == 'restore':
+                raise OSError('restoration refused')
+        return install(number, handler)
+
+    def profile(frame, event, function):
+        code = frame.f_code
+        if code is runner.PrivateOutcome.stage.__code__:
+            assert current(sig) is prior and not changes and not target.exists()
+            if mode == 'stage' and event == 'c_return' and function is os.fsync:
+                send('stage')
+        if code is runner.PrivateOutcome.commit.__code__ and function is os.link:
+            assert current(sig) is runner._late_interrupt and w.completion is None
+            links.append(event)
+            if event == 'c_call':
+                if mode in ('collision', 'custom_collision'):
+                    target.write_bytes(b'foreign')
+                if mode in ('before', 'repeated', 'collision', 'custom_collision'):
+                    send('before')
+            elif event == 'c_return' and mode not in ('quiet', 'before'):
+                assert target.samefile(w.outcome.pending)
+                send('after')
+        if event == 'call' and code is runner.Watch._complete.__code__ and links:
+            assert current(sig) is runner._late_interrupt and w.completion is None
+            if mode in ('repeated', 'collision', 'custom_collision'):
+                send('completion')
+
+    patch.setattr(signal, 'signal', track)
+    if mode == 'unrestorable':
+        patch.setattr(signal, 'getsignal', lambda number: None)
+    rd, wr = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+    original = signal.set_wakeup_fd(wr)
+    assert original == -1 and sys.getprofile() is None
+    output = io.StringIO()
+    try:
+        with redirect_stdout(output):
+            sys.setprofile(profile)
+            try:
+                result = runner.bounded(w, lambda: runner.run_controller(c)) if c else w.publish()
+            except runner.ReportingError as exc:
+                assert mode == 'restore' and isinstance(exc.__cause__, OSError)
+                result = w.completion
+            else:
+                assert mode != 'restore' and current(sig) is prior
+                assert runner.terminal(w, c.run if c else target.parent, result) == result[0]
+            assert result == w.completion == w.publish() == w.settle()
+        assert not received
+        assert changes == ([] if mode in ('stage', 'unrestorable') else
+                           ['install'] if mode == 'setup' else ['install', 'restore'])
+        if mode == 'restore':
+            assert not output.getvalue()
+        elif prior is custom:
+            signal.raise_signal(sig)
+            assert received == [sig]
+        elif prior is signal.default_int_handler:
+            with pytest.raises(KeyboardInterrupt):
+                signal.raise_signal(sig)
+    finally:
+        sys.setprofile(None)
+        signal.set_wakeup_fd(original)
+        os.close(wr)
+        delivered = os.read(rd, 4096).count(bytes([sig]))
+        os.close(rd)
+        install(sig, signal.default_int_handler)
+
+    fresh = int(mode != 'restore' and prior in (custom, signal.default_int_handler))
+    assert delivered == len(sent)+fresh
+    collision = mode in ('collision', 'custom_collision')
+    refused = mode in ('stage', 'setup', 'unrestorable')
+    assert links == ([] if refused else ['c_call', 'c_exception' if collision else 'c_return'])
+    expected = {'stage': ['stage'], 'active': ['active', 'after'], 'before': ['before'],
+                'repeated': ['before', 'after', 'completion'], 'quiet': [], 'setup': [],
+                'unrestorable': []}
+    assert sent == (['before', 'completion'] if collision else expected.get(mode, ['after']))
+    if collision or refused:
+        assert w.issue == 'OUTCOME' and result == (3, w.first[1] if w.first else 'OUTCOME', None)
+        if collision:
+            assert target.read_bytes() == b'foreign'
+        else:
+            assert not target.exists()
+    else:
+        assert result == w.decision.result and w.issue == w.decision.issue
+        code, reason, delivery = result
+        assert json.loads(target.read_bytes()) == dict(
+            exit=code, reason=reason, first=list(w.first) if w.first else None, stop=w.stop,
+            issue=w.issue, completed=w.completed, cleanup=w.decision.cleanup,
+            delivery=str(delivery[0]) if delivery else None, sha256=delivery[1] if delivery else None)
+    if mode != 'restore':
+        line, = output.getvalue().splitlines()
+        assert line.startswith(evidence.CODES[result[0]]+' ')
+        if not result[2]:
+            assert 'no ZIP' in line and 'SHA-256' not in line and '.zip' not in line
+    if mode in ('incomplete', 'unrestorable'):
+        assert result == (3, 'ASSERTION', None)
+        assert w.first == ('g1', 'ASSERTION') and w.stop == 'CANCELLED'
+        assert w.completed == 1 and w.decision.issue == 'CLEANUP' and not w.decision.cleanup
+        assert 'cleanup unconfirmed' in line and 'stop CANCELLED' in line
+    elif c:
+        digest = verify_signal_run(c, mode, result, line)
+    elif not (collision or refused):
+        assert result == (0, 'OK', ('unit', 'unit'))
+    return dict(candidate_sha256=digest if c else None, unchanged=True if c else None,
+                mode=mode, signals=sent, wakeups=delivered, fresh=fresh, changes=changes,
+                promotion=links, restored=mode != 'restore', result=[*result[:2], bool(result[2])],
+                first=w.first, stop=w.stop, issue=w.issue, completed=w.completed,
+                cleanup=w.decision.cleanup, terminal=mode != 'restore')
+
+
+def verify_signal_run(c, mode, result, line):
+    w = c.watch
+    assert c.host.closes == 1 and w.decision.cleanup and c.record.rechecked
+    path, digest = w.decision.result[2]
+    summary, rows = independent(path, digest)
+    assert evidence.verify(path, c.record) == digest and list(c.run.glob('*.zip')) == [path]
+    if mode == 'active':
+        assert result == (4, 'CANCELLED', (path, digest)) and w.stop == 'CANCELLED'
+        assert w.first == ('g1', 'CANCELLED') and w.completed == 0
+        assert c.stalled.poll() == -signal.SIGKILL and summary['outcome'] == 'TIMEOUT'
+    elif mode == 'assertion':
+        assert result == (1, 'ASSERTION', (path, digest)) and w.stop is None
+        assert w.first == ('g1', 'ASSERTION') and w.completed == 1
+        assert summary['groups'][0]['verified'] and rows[0]['agreement']
+    else:
+        assert w.first is w.stop is None and w.completed == 17
+        assert [g['completed'] for g in summary['groups']] == [11, 6]
+        assert all(g['verified'] for g in summary['groups']) and summary['chicago'] == source.DIGEST
+        if mode == 'pass':
+            assert result == (0, 'OK', (path, digest))
+            assert line == (f'PASS OK | 17/17 | cleanup confirmed | private {c.run} | '
+                            f'review only {path} SHA-256 {digest}')
+        else:
+            assert json.loads(w.outcome.pending.read_bytes())['exit'] == 0
+            assert digest not in line
+    return digest
+
+
+@posix_job
+@pytest.mark.parametrize('mode', ['quiet', 'stage', 'before', 'pass', 'repeated', 'active',
+                                  'assertion', 'incomplete', 'collision', 'custom_collision',
+                                  'setup', 'unrestorable', 'restore', 'ignored', 'default'])
+def test_publication_sigint(tmp_path, mode):
+    # Never inject a signal into pytest. Each child owns its signal state and
+    # starts a separate session. Even the intentionally stalled job is finite.
+    program = """
+import json, runpy, signal, sys
+from pathlib import Path
+import pytest
+original = signal.signal
+def unexpected(*args):
+    raise AssertionError('signal installation at import')
+signal.signal = unexpected
+try:
+    harness = runpy.run_path(sys.argv[1])
+finally:
+    signal.signal = original
+with pytest.MonkeyPatch.context() as patch:
+    facts = harness['signal_scenario'](Path(sys.argv[2]), sys.argv[3], patch)
+print(json.dumps(facts, sort_keys=True))
+"""
+    proc = subprocess.run([sys.executable, '-I', '-B', '-c', program, str(Path(__file__).resolve()),
+                           str(tmp_path), mode], cwd=ROOT, stdin=subprocess.DEVNULL,
+                          capture_output=True, start_new_session=True, timeout=180)
+    assert proc.returncode == 0 and not proc.stderr, proc.stderr.decode()
+    assert json.loads(proc.stdout)['mode'] == mode
+    (tmp_path/'signal.json').write_bytes(proc.stdout)
+
+
+def test_guard_requires_reporting_main_thread(tmp_path, monkeypatch):
+    attempts = []
+
+    def unexpected(*args):
+        attempts.append(args)
+        raise AssertionError('no signal changes allowed')
+
+    monkeypatch.setattr(signal, 'signal', unexpected)
+    blocked = runner.Watch(time.monotonic())
+    assert runner.bounded(blocked, lambda: (2, 'HOST', None)) == (2, 'HOST', None)
+    unmanaged = runner.Watch(time.monotonic())
+    unmanaged.settle((3, 'IO', None))
+    assert unmanaged.publish() == (3, 'IO', None)
+    target = tmp_path/'outcome.json'
+    w = successful_proposal(target)
+    worker = threading.Thread(target=w.publish)
+    worker.start()
+    worker.join(3)
+    assert not worker.is_alive() and w.completion == w.publish() == (3, 'OUTCOME', None)
+    assert not attempts and not target.exists()
