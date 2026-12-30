@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Run the Windows storage check with `.\qualify.ps1` from the updated feature
+  branch. Private setup now selects the reviewed source and creates the test
+  environment automatically. The existing runner still verifies and names
+  the only ZIP eligible for permitted review. Windows execution remains pending.
+
 - Publish the ready-to-copy PowerShell command for the first Windows storage
   check. The setup instructions pin a dedicated checkout to the reviewed 4d
   revision. The existing runner builds and verifies the sanitized ZIP.

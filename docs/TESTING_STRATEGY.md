@@ -109,9 +109,32 @@ another OS. No Windows execution or qualification follows from these tests.
 
 ### Bounded Windows storage check
 
-The [operator command](../RUNNING.md#optional-windows-storage-check) is separate
-from application launch. Its [controller](../scripts/qualify_windows_storage.py)
-uses the standard library. The independently supplied revision must have
+The [operator command](../RUNNING.md#optional-windows-storage-check) starts
+[PowerShell setup](../qualify.ps1) from the updated feature checkout.
+[Preparation](../tools/prepare_storage.py) checks the caller's branch, full
+history, origin and cleanliness, requires the reviewed commit as an ancestor
+and permits only the launcher, its helper and controls, RUNNING, the testing
+strategy and changelog to differ. A product or runner change requires a new
+review. All Git transfers use local objects. The caller's branch, index,
+working files and Python environment stay in place.
+
+Setup creates a fresh protected directory under the local user profile.
+The source copy, venv and work parent are separate children. Creation grants
+inheritable access to the account, SYSTEM and local Administrators and leaves
+existing permissions alone. Setup uses owned jobs with separate limits of
+60 seconds per Git command, 120 for venv and 180 for wheel installation.
+Only package setup needs a configured source of packages. A setup failure
+cannot offer an archive. The foreground runner owns all test results,
+interrupt handling during qualification and archive delivery. Retain setup
+diagnostics in the private session alongside the raw test data.
+
+Run `python -B -m pytest tools/test_prepare_storage.py` for the separate
+[setup controls](../tools/test_prepare_storage.py). They cover Git transfer,
+drift and refusal, the package command, stop conditions and launch wiring.
+Portable controls do not establish PowerShell, NTFS, ACL or native job behavior.
+
+The [controller](../scripts/qualify_windows_storage.py) runs from the private
+checkout. Its supplied revision 970a25e4437a317c000f8518b240558651c43cfc must have
 sole parent 5f315a61a9b9cbd911a7c37c8f931ec24c521956 with parent tree
 f0b1902f455380d9db5a9e45594408944b029b47 for Task 4d. Both trees contain the
 same 92 regular paths. Exactly six files change contents. They are the
@@ -127,7 +150,7 @@ sync agents or exclusive control against another writer with equivalent rights.
   registered Git for Windows installation (Program Files/Git if unregistered),
   checks the interpreter image and environment, and holds a named mutex.
   Unsupported ACLs, token or job restrictions, nonstandard installations and
-  uncertain identities can refuse the run. No fallback or ACL change occurs.
+  uncertain identities can refuse the run. The runner never changes an ACL.
 * [Local source checks](../scripts/_storage_source.py) require an ordinary full
   clone with a local .git directory, simple configuration, the exact HTTPS
   origin and clean feature/chronicle-rewrite. They verify commit, tree and

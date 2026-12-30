@@ -160,110 +160,62 @@ See [Testing](docs/TESTING_STRATEGY.md) for current commands and evidence scope.
 
 ### Optional Windows storage check
 
-For the first authorized attempt, run the command below **once** in a normal
-PowerShell window at the root of the [reviewed 4d checkout](https://github.com/rasusmilch/task_time/commit/970a25e4437a317c000f8518b240558651c43cfc).
-If this machine is new, complete [one-time setup](#one-time-setup-for-4d) first.
-Keep these instructions outside the test checkout. No Codex, ChatGPT or
-real Chronicle dataset is needed on this machine.
+After pulling `feature/chronicle-rewrite`, open ordinary 64-bit PowerShell
+in the clean repository root. Run this command once for the authorized check.
 
 ~~~powershell
-& '.\.venv\Scripts\python.exe' -I -B -S '.\scripts\qualify_windows_storage.py' --expected-revision '970a25e4437a317c000f8518b240558651c43cfc' --work-root 'C:\CQ'
+.\qualify.ps1
 ~~~
 
-The runner checks the machine and source, runs 11 store and worker cases
-followed by 6 reporting cases, and packages the evidence automatically.
-It stops on a problem. Keep the session awake and leave PowerShell open.
-You can use other windows. No GUI, focus, clipboard or input test is involved.
-Allow about 10 minutes. A blocked operating-system call can take longer.
-Ctrl+C can cancel active work. It is too late to cancel during final publication.
+The [launcher](qualify.ps1) takes no arguments. Leave the window open and
+the computer awake. You can use other windows. There are no GUI interactions.
+It makes a private directory, prepares the reviewed source from local Git,
+creates a new virtual environment and installs test packages. It then runs
+the 11 store/worker and 6 reporting checks and builds the sanitized ZIP.
+Allow several minutes for setup and about ten minutes for the check. Blocking
+operating-system calls can take longer. Ctrl+C can interrupt setup or active
+work. Final publication can already be too late to cancel.
 
-**Wait for the final status.** The proposed run folder, a progress line showing
-17/17 or a ZIP found in Explorer cannot establish success. A pass starts with
-`PASS OK | 17/17 | cleanup confirmed`. The runner verifies the ZIP contents
-and SHA-256 before and after giving it the final name.
+**Bring back one file.** Wait for the final line. If it confirms cleanup
+and names a ZIP after `review only`, use that exact file for permitted review.
+A pass starts with `PASS OK | 17/17 | cleanup confirmed`. A failed check
+can also offer a diagnostic ZIP. The runner verifies the archive and SHA-256
+before and after publication. There is no separate packaging or upload command.
+The ZIP contains versions, source identifiers, case results, event records,
+checksums and, when eligible, the synthetic Chicago report.
 
-**Bring back just the original ZIP** named after `review only` in the final
-status, if workplace policy permits the transfer. It will look like
-`C:\CQ\r-<token>\Chronicle-Storage-<token>.zip`. Use the exact path printed
-for this attempt. A verified diagnostic ZIP can be available after a failure.
-The archive contains a summary, case results, event records, checksums and,
-when eligible, the synthetic Chicago report. It can include OS build, tool
-versions and source identifiers. Leave the raw folder, logs, databases,
-screenshots, XML and private records at work. Do not repackage or auto-upload.
+If setup fails, the status is missing, it says `no ZIP`, cleanup is uncertain
+or there is any disagreement about the final record, exit or digest, keep
+everything private. Never choose a ZIP by searching the folder. Only
+`l\outcome.json` in the run directory is the committed private record.
+A progress count, a pending file or a ZIP on disk cannot establish success.
+Do not upload logs, databases, private records, screenshots or the session
+folder. If permitted, report just the status, reason, completed count and
+cleanup state without paths or personal details. Do not automatically retry.
 
-If the final status is missing, says `no ZIP`, shows unconfirmed cleanup or
-disagrees with the exit, final record or digest, **keep everything private**.
-The same applies if the record is missing, reporting is interrupted or
-handler restoration fails. Only `l\outcome.json` in the printed run folder
-is authoritative. The first character is a lowercase L. Numbered logs and
-`outcome.pending` are provisional.
-An early refusal may leave no run folder. If permitted, report only the
-status, reason, completed count, cleanup state and exit code, omitting paths
-and personal or company details. Do not automatically retry.
+#### What must already be available
 
-For local troubleshooting, PowerShell's `$LASTEXITCODE` immediately after
-the runner is the process exit. Codes are 0 for PASS, 1 for FAIL, 2 for
-BLOCKED, 3 for INCOMPLETE and 4 for TIMEOUT or cancellation. Keep the first
-reason and any later stop distinct. An exit alone never authorizes transfer.
+- Workplace permission to run local tests, install test wheels in a private
+  environment and separately transfer the approved ZIP. The launcher never
+  uploads anything. No ChatGPT or Codex installation is involved.
+- Windows 11 x64, non-elevated 64-bit PowerShell 5.1 or 7 permitted to run
+  local scripts, standard Git for Windows and an approved x64 CPython
+  3.13–3.15 installation with tkinter, SQLite 3.37+, venv and pip support.
+  Discovery checks normal PythonCore registrations, then python.exe on PATH.
+  The configured package source must supply wheels for pytest 9.2.0,
+  tzdata 2026.5 and their dependencies.
+- A full, clean, trusted local clone with origin
+  `https://github.com/rasusmilch/task_time.git`. Keep the clone and user
+  profile on fixed, local, unsynchronized NTFS storage without redirection.
+  The launcher creates a fresh private `CQ-<token>` folder under the user
+  profile. Keep exclusive control of it. No pre-created work folder,
+  environment activation, manual revision selection or administrator rights
+  are needed. If workplace controls block a prerequisite, use approved IT
+  support. Do not change execution policy or loosen permissions.
 
-#### One-time setup for 4d
-
-1. Confirm permission to run local tests and separately to transfer the sanitized
-   evidence. Use Windows 11 x64, a non-elevated PowerShell 5.1 or 7 session,
-   approved Git for Windows and x64 CPython 3.13–3.15 with tkinter and SQLite
-   3.37 or later. The examples assume an approved Python at `C:\Python313\python.exe`.
-2. Have an existing private folder `C:\CQ` on fixed local NTFS. Your account
-   must own it. Only your account, SYSTEM and local Administrators may have
-   access, including inherited grants to children. Ask IT if unsure. Keep
-   source, software and application data separate from this folder. Use short,
-   unsynchronized local paths without junctions or redirection. Keep exclusive
-   control. Do not elevate, disable security controls or change a shared ACL.
-3. Use a clean full Git checkout on `feature/chronicle-rewrite` at the exact
-   reviewed revision. Skip the following block if you already have it.
-   Otherwise use a **new, unused** approved folder. Run each setup line
-   separately and stop on any error. Use normal approved Git authentication.
-
-~~~powershell
-git init 'C:\Chronicle4d'
-Set-Location -LiteralPath 'C:\Chronicle4d'
-git remote add origin https://github.com/rasusmilch/task_time.git
-git fetch --no-tags origin refs/heads/feature/chronicle-rewrite
-git switch --no-track -c feature/chronicle-rewrite 970a25e4437a317c000f8518b240558651c43cfc
-~~~
-
-Keep this checkout pinned even if GitHub shows a later documentation commit.
-A downloaded source ZIP, shallow clone, detached HEAD, different branch or
-newer revision will not qualify. No pull is needed.
-If access is restricted, ask IT to provision the full checkout and environment.
-
-#### Prepare Python and check the checkout
-
-From the checkout root, use an approved project-local `.venv` with
-`tzdata==2026.5` and pytest 8 or later. Skip these two lines if already
-provisioned. Otherwise, if package installation is permitted, substitute
-the path of your approved base interpreter and use the approved package
-source. The example uses the pytest version from portable review.
-
-~~~powershell
-& 'C:\Python313\python.exe' -I -B -m venv '.venv'
-& '.\.venv\Scripts\python.exe' -I -B -m pip install --only-binary=:all: 'tzdata==2026.5' 'pytest==9.2.0'
-~~~
-
-In that folder check the following before the attempt. Expect
-`feature/chronicle-rewrite`, the full 4d revision shown in the command,
-the exact HTTPS origin above, `false`, no status output and two `True` results.
-Keep any local paths or authentication information private.
-
-~~~powershell
-git branch --show-current
-git rev-parse HEAD
-git remote get-url origin
-git rev-parse --is-shallow-repository
-git --no-optional-locks status --porcelain=v1 --untracked-files=all
-Test-Path -LiteralPath '.\.venv\Scripts\python.exe' -PathType Leaf
-Test-Path -LiteralPath 'C:\CQ' -PathType Container
-~~~
-
-Return to the single command above. The [exit codes and limits](docs/TESTING_STRATEGY.md#bounded-windows-storage-check)
-apply only to this storage selection. Portable review is complete. Windows
-qualification requires evidence from the actual installation.
+The [setup helper](tools/prepare_storage.py) leaves the working checkout
+alone. It selects [reviewed 4d](https://github.com/rasusmilch/task_time/commit/970a25e4437a317c000f8518b240558651c43cfc)
+in a separate local checkout and refuses later changes outside the listed
+instructions and setup files. The ZIP reports that tested revision.
+The [exit codes and limits](docs/TESTING_STRATEGY.md#bounded-windows-storage-check)
+apply to this storage selection only. Windows qualification is pending.
