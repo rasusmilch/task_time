@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+- Publish the ready-to-copy PowerShell command for the first Windows storage
+  check. The setup instructions pin a dedicated checkout to the reviewed 4d
+  revision. The existing runner builds and verifies the sanitized ZIP.
+
 - Keep the storage runner's committed result when Ctrl+C arrives during
   final publication. Active work can still be cancelled. Failed publication
-  still withholds the ZIP. The 4d command and Linux signal evidence await
+  still withholds the ZIP. The 4d portable repair passed
   independent review. Native Windows behavior remains unverified.
 
 - Preserve the first storage failure through later stops and report cleanup
