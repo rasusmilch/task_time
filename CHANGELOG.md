@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Preserve the first storage failure through later stops and report cleanup
+  separately. Commit the private outcome only after closing its reserved
+  stage. Withhold delivery on recording errors, even after 17 passes.
+  The 4c command and portable controls await independent review. Native
+  Windows qualification remains open.
+
 - Settle the storage runner result after host release and withhold earlier
   archives on late stops. Require exact pytest failure summaries and resolve
   the Windows controls from the reviewed checkout. Independent review and

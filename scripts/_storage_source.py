@@ -7,12 +7,12 @@ from pathlib import Path, PureWindowsPath
 import re
 import stat
 
-BASE = 'ca2cc563a5c37f91e4cce16ce2eb61d5d1051876'
-BASE_TREE = '573f4a07d4c09e42ba98bdb0910749143588a50e'
+BASE = '677264d5321be13cb66c561172cbdb22d12e4fea'
+BASE_TREE = '1be8bff594bade9ff69300e8b61d1d0c87eaedd6'
 ORIGIN = 'https://github.com/rasusmilch/task_time.git'
 BRANCH = 'feature/chronicle-rewrite'
 ENTRY = 'scripts/qualify_windows_storage.py'
-DELTA = {ENTRY, 'scripts/_storage_source.py', 'scripts/_storage_evidence.py',
+DELTA = {ENTRY, 'scripts/_storage_source.py',
          'tests/test_windows_storage_runner.py', 'RUNNING.md', 'CHANGELOG.md',
          'docs/TESTING_STRATEGY.md'}
 REPORT = 'Chronicle-POL-R-2026-10-19.txt'

@@ -10,11 +10,12 @@ import threading
 import time
 import traceback
 import types
+from typing import NamedTuple
 
 # Pins of the helper blobs in the reviewed bootstrap, independent of local Git
 # configuration and sys.path. The complete revision is checked before pytest.
 PINS = {
-    '_storage_source': 'bb79efbf82a77cbdf66b69b5ac13793ff95b00bf9119bb788dd47f0cab17452b',
+    '_storage_source': '1861abda8ae811a1fce1f885036f705d97260183c3f1a3583ffd4ca23a3e0d93',
     '_storage_cases': 'bdb81f2ca9f5695af2eac9c44546c0e97f5a09984c2067e5608b867374f2cbe6',
     '_storage_evidence': '024e0dfab92fc35ab389cb65bff10be23f27da7b0dafbde1465e4e3182c6542c',
     '_storage_windows': '97597747c6ee8e7be009aa4477739ee2ba7782081b4fabd21aa802bed89aef90',
@@ -85,6 +86,74 @@ def display(message):
     print(message, flush=True)
 
 
+class Decision(NamedTuple):
+    """Facts sealed at host release or expiry, before private recording."""
+    result: tuple
+    phase: str
+    first: tuple | None
+    stop: str | None
+    issue: str | None
+    completed: int
+    cleanup: bool
+
+
+class PrivateOutcome:
+    """One bound stream. Only promotion of the closed stage commits a result."""
+    def __init__(self, target, bound):
+        self.target = target
+        self.pending = target.with_name('outcome.pending')
+        for path in (self.target, self.pending):
+            src.budget(path)
+            src.fresh(path)
+        self.parents = [(p, src.identity(p, True)) for p in reversed(target.parents)]
+        for path, key in self.parents:
+            if path in bound:
+                require(bound[path] == key, 'OUTCOME')
+        self.stream = self.pending.open('xb', buffering=0)
+        try:
+            self.key = src.identity(self.pending)
+            self.check_stream(self.stream)
+            self.check_names()
+        except BaseException:
+            self.stream.close()
+            raise
+
+    def check_stream(self, stream):
+        fd = stream.fileno()
+        info = os.fstat(fd)
+        require(not os.get_inheritable(fd) and info.st_nlink == 1 and
+                (info.st_dev, info.st_ino) == self.key, 'OUTCOME')
+
+    def check_names(self):
+        for directory, key in self.parents:
+            require(src.identity(directory, True) == key, 'OUTCOME')
+        require(src.identity(self.pending) == self.key, 'OUTCOME')
+        src.fresh(self.target)
+
+    def commit(self, decision):
+        code, reason, delivery = decision.result
+        synced = False
+        with self.stream as stream:
+            self.check_names()
+            self.check_stream(stream)
+            data = ev.encode(dict(exit=code, reason=reason, first=decision.first,
+                                  stop=decision.stop, issue=decision.issue,
+                                  completed=decision.completed, cleanup=decision.cleanup,
+                                  delivery=str(delivery[0]) if delivery else None,
+                                  sha256=delivery[1] if delivery else None))
+            require(stream.write(data) == len(data), 'OUTCOME')
+            stream.flush()
+            os.fsync(stream.fileno())
+            synced = True
+        require(synced and stream.closed, 'OUTCOME')
+        self.check_names()
+        if os.name == 'nt':
+            os.rename(self.pending, self.target)  # Windows refuses replacement.
+        else:
+            # Portable tests keep the staging alias. No cleanup after commit.
+            os.link(self.pending, self.target, follow_symlinks=False)
+
+
 class Watch:
     """The clock and the single completion slot share one lock. Never take it
     into a host call, event wait, file operation or output callback."""
@@ -99,8 +168,9 @@ class Watch:
         self.final = False
         self.lock = threading.RLock()
         self.stop = self.halt = self.limit = self.cleanup_end = None
-        self.completion = self.candidate = self.first = self.issue = None
-        self.managed = False
+        self.decision = self.completion = self.candidate = self.first = self.issue = None
+        self.children_closed = True
+        self.managed = self.required = self.reporting = False
         self.outcome = None
 
     def left(self):
@@ -121,7 +191,8 @@ class Watch:
             self._latch(cause, now)
 
     def _latch(self, cause, at):
-        if self.completion is None and not self.halt:
+        if self.decision is None and not self.halt:
+            self.first = self.first or (self.phase, cause)
             self.stop = self.stop or cause
             self.halt = cause
             self.limit = min(self.overall, at + ev.BUDGETS['cleanup'])
@@ -134,7 +205,7 @@ class Watch:
     def _check(self):
         now = self.clock()
         self._expire(now)
-        if self.halt or self.completion is not None:
+        if self.halt or self.decision is not None:
             raise Stop(self.halt or 'CLEANUP', 4)
         return now
 
@@ -142,8 +213,15 @@ class Watch:
         with self.lock:
             self._check()
 
+    @property
+    def frozen(self):
+        with self.lock:
+            return self.decision is not None
+
     def beat(self, force=False):
         with self.lock:
+            if self.decision is not None:
+                return
             now = self.clock()
             if not force and now-self.heartbeat < 4:
                 return
@@ -165,7 +243,7 @@ class Watch:
 
     def finalize(self):
         with self.lock:
-            if self.final or self.completion is not None:
+            if self.final or self.decision is not None:
                 return
             now = self.clock()
             self._expire(now)
@@ -189,6 +267,8 @@ class Watch:
 
     def end_child(self):
         with self.lock:
+            if self.decision is not None:
+                return
             self._expire(self.clock())
             self.child_end = self.idle = float('inf')
 
@@ -196,46 +276,56 @@ class Watch:
         with self.lock:
             now = self.clock()
             if starting:
-                self.cleanup_end = min(now+ev.BUDGETS['cleanup'], self.overall,
-                                       self.limit if self.limit is not None else self.overall)
-            elif self.cleanup_end is not None:
+                end = min(now+ev.BUDGETS['cleanup'], self.overall,
+                          self.limit if self.limit is not None else self.overall)
+                if self.decision is None:
+                    self.cleanup_end = end
+                return end
+            if self.decision is None and self.cleanup_end is not None:
                 require(now < self.cleanup_end, 'CLEANUP')
                 self.cleanup_end = None
 
-    def reserve(self, path):
-        if self.managed:
-            stream = path.open('xb', buffering=0)
-            with self.lock:
-                if self.completion is None:
-                    self.outcome = stream
-                    return
-            stream.close()
-            raise Stop('CLEANUP')
+    def reserve(self, path, bound=None):
+        with self.lock:
+            if not self.managed:
+                return
+            require(self.decision is None and not self.required, 'OUTCOME')
+            self.required = True
+        outcome = PrivateOutcome(path, bound or {})
+        with self.lock:
+            if self.decision is None:
+                self.outcome = outcome
+                return
+        outcome.stream.close()
+        raise Stop('CLEANUP')
 
     def propose(self, record, result):
         with self.lock:
-            if self.completion is None:
-                self.first, self.issue = record.first, record.issue
-                self.phase, self.step = 'cleanup', 'host release'
-                if result[2] and result[0] == record.code:
-                    self.candidate = result
+            if self.decision is not None:
+                return
+            self._expire(self.clock())
+            self.first = self.first or record.first
+            self.issue = record.issue or self.issue
+            self.children_closed = record.cleanup
+            self.phase, self.step = 'cleanup', 'host release'
+            if result[2] and result[0] == record.code:
+                self.candidate = result
 
     def settle(self, result=None):
-        """Called at worker return (after host release) or by the watchdog.
-        A poll may win only when cleanup can no longer be confirmed."""
+        """Only the returning worker or an expired cleanup can freeze timing.
+        No provisional result is returned to callers waiting for publication."""
         with self.lock:
-            if self.completion is not None:
+            if self.decision is not None:
                 return self.completion
             now = self.clock()
             self._expire(now)
             expired = any(d is not None and now >= d for d in (self.limit, self.cleanup_end))
             if result is None and not expired:
-                return None
+                return
             code, reason, delivery = result or (3, 'CLEANUP', None)
-            if self.stop and not self.first:
-                self.first = self.phase, self.stop
             first = self.first[1] if self.first else None
-            if expired or reason == 'CLEANUP':
+            cleanup = self.children_closed and not expired and reason != 'CLEANUP'
+            if not cleanup:
                 self.issue = 'CLEANUP'
                 result = (3, first or 'CLEANUP', None)
             elif self.halt or (self.stop and (code != 4 or reason != self.stop)):
@@ -245,32 +335,28 @@ class Watch:
                     not delivery or result != self.candidate or (code == 4 and not self.stop)):
                 self.issue = 'DELIVERY'
                 result = (3, first or 'DELIVERY', None)
-            self.completion = result
-            return result
+            self.decision = Decision(result, self.phase, self.first, self.stop, self.issue,
+                                     self.completed, cleanup)
 
     def publish(self):
-        # One writer, after settlement. Never reopen a path after releasing
-        # the mutex. The reserved handle is the sole authoritative local record.
-        code, reason, delivery = self.completion
-        if self.outcome is not None:
-            try:
-                with self.outcome as stream:
-                    data = ev.encode(dict(exit=code, reason=reason, first=self.first,
-                                          stop=self.stop, issue=self.issue, completed=self.completed,
-                                          cleanup=self.issue != 'CLEANUP',
-                                          delivery=str(delivery[0]) if delivery else None,
-                                          sha256=delivery[1] if delivery else None))
-                    require(stream.write(data) == len(data), 'OUTCOME')
-                    try:
-                        os.fsync(stream.fileno())
-                    except OSError:
-                        # Invalidate only our uncommitted record, by handle.
-                        stream.truncate(0)
-                        raise
-            except Exception:
-                self.issue = 'OUTCOME'
-                return 3, reason if code else 'OUTCOME', None
-        return self.completion
+        """The bounded caller is the sole reporter. Never retry a recording."""
+        with self.lock:
+            if self.reporting or self.decision is None:
+                return self.completion
+            self.reporting = True
+            decision, outcome = self.decision, self.outcome
+            required = self.required or (self.managed and decision.result[0] in (0, 1, 4))
+        try:
+            if required:
+                require(outcome is not None, 'OUTCOME')
+                outcome.commit(decision)
+            result, issue = decision.result, decision.issue
+        except (Exception, KeyboardInterrupt):
+            result = (3, decision.first[1] if decision.first else 'OUTCOME', None)
+            issue = 'OUTCOME'
+        with self.lock:
+            self.issue, self.completion = issue, result
+            return self.completion
 
 
 class Controller:
@@ -294,8 +380,8 @@ class Controller:
         self.guard()
         src.probe(self.run/'p')
         try:
-            self.watch.reserve(self.logs/'outcome.json')
-        except OSError as exc:
+            self.watch.reserve(self.logs/'outcome.json', self.paths)
+        except Exception as exc:
             raise Stop('OUTCOME') from exc
         self.ready = True
         self.note(settings=self.env, expected=self.repo.expected, python=sys.executable,
@@ -313,6 +399,8 @@ class Controller:
 
     def note(self, **values):
         # Private only. Never used to construct the shareable inventory.
+        if self.watch.frozen:
+            return
         self.counter += 1
         require(src.identity(self.logs, True) == self.paths[self.logs], 'REDIRECT')
         src.write(self.logs/f'{self.counter:03}.json',
@@ -339,13 +427,13 @@ class Controller:
 
     def stop_job(self, job):
         w = self.watch
-        w.cleanup(True)
+        end = w.cleanup(True)
         if not job.empty():
             job.terminate()
         while not job.empty():
-            require(w.clock() < w.cleanup_end, 'CLEANUP')
+            require(w.clock() < end, 'CLEANUP')
             time.sleep(.02)
-        require(w.clock() < w.cleanup_end, 'CLEANUP')
+        require(w.clock() < end, 'CLEANUP')
 
     def supervise(self, argv, cwd, streams, paths, trace):
         w = self.watch
@@ -370,7 +458,7 @@ class Controller:
                 time.sleep(.04)
         except BaseException as exc:
             error = exc if isinstance(exc, Stop) else Stop('STARTUP')
-            self.record.fail(w.phase, error)
+            self.record_failure(error)
             try:
                 self.stop_job(job)
                 if native is None:
@@ -472,22 +560,32 @@ class Controller:
         r.report = ev.chicago(self.run/'b2', self.logs, t.binding)
         self.note(chicago=src.DIGEST)
 
+    def record_failure(self, error=None):
+        """Worker only. Order classification against stops before any I/O."""
+        w, record = self.watch, self.record
+        with w.lock:
+            if w.decision is not None:
+                return
+            w._expire(w.clock())
+            if w.stop and not record.first:
+                record.fail(w.first[0], Stop(w.stop, 4))
+            if error is not None:
+                record.fail(w.phase, error)
+            w.first = w.first or record.first
+            w.issue = record.issue or w.issue
+
     def failure(self, exc, final=False):
         r, w = self.record, self.watch
         error = exc if isinstance(exc, Stop) else Stop('IO' if isinstance(exc, OSError) else 'UNKNOWN')
         if final:
-            if w.cancel and not r.first:
-                r.fail(w.phase, Stop(w.cancel, 4))
             error = Stop('DRIFT' if w.phase == 'recheck' else 'ARCHIVE')
-        elif w.cancel:
-            error = Stop(w.cancel, 4)
-        r.fail(w.phase, error)
-        if self.ready and r.cleanup:
+        self.record_failure(error)
+        if self.ready and r.cleanup and not w.frozen:
             try:
                 self.boundaries()
                 self.note(error=error.reason, diagnostic=traceback.format_exc())
             except Exception:
-                r.code = 3
+                self.record_failure(Stop('IO'))
 
     def execute(self):
         result = self._execute()
@@ -504,13 +602,15 @@ class Controller:
             w.check()
         except Exception as exc:
             self.failure(exc)
+        if w.frozen:
+            return 3, 'CLEANUP', None
         if not self.ready:
             return 3 if r.first[1] == 'OUTCOME' else 2, r.first[1], None
         if not r.cleanup:
             return 3, 'CLEANUP', None
         w.finalize()
-        if w.cancel and not r.first:
-            r.fail(w.phase, Stop(w.cancel, 4))
+        if w.cancel:
+            self.record_failure()
         if r.source:
             try:
                 self.change('recheck', 'source')
@@ -520,7 +620,7 @@ class Controller:
                 self.note(rechecked=True)
             except Exception as exc:
                 self.failure(exc, True)
-        if not r.cleanup:
+        if not r.cleanup or w.frozen:
             return 3, 'CLEANUP', None
         try:
             self.change('archive', 'validation')
@@ -534,7 +634,7 @@ class Controller:
             w.check()
         except Exception as exc:
             self.failure(exc, True)
-            return 3, r.first[1], None
+            return 3, r.first[1] if r.first else 'CLEANUP', None
         return r.code, r.first[1] if r.first else 'OK', delivery
 
 
@@ -557,7 +657,10 @@ def bounded(watch, operation):
     threading.Thread(target=worker, daemon=True).start()
     while True:
         try:
-            if done.wait(.05) or watch.settle() is not None:
+            if done.wait(.05):
+                break
+            watch.settle()
+            if watch.frozen:
                 break
             watch.check()
         except (KeyboardInterrupt, OSError):
@@ -579,7 +682,9 @@ def terminal(watch, run, result):
         detail += f' | stop {watch.cancel}'
     if watch.issue and watch.issue != reason:
         detail += f' | issue {watch.issue}'
-    display(f'{ev.CODES[code]} {detail} | {watch.completed}/17 | private {run} | {share}')
+    cleanup = 'confirmed' if watch.decision.cleanup else 'unconfirmed'
+    display(f'{ev.CODES[code]} {detail} | {watch.completed}/17 | cleanup {cleanup} | '
+            f'private {run} | {share}')
     return code
 
 

@@ -1,5 +1,5 @@
 """Development controls only. PORTABLE runs make no Windows qualification claim."""
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import hashlib
 import importlib.util
 import io
@@ -147,7 +147,7 @@ def fixture_repo(tmp_path, monkeypatch, defect=''):
     for name in ('.gitignore', '.gitkeep', 'AGENTS.md', 'README.md', 'pyproject.toml',
                  'requirements.txt', 'run_chronicle.py'):
         shutil.copyfile(ROOT/name, root/name)
-    # Only these seven files differ. Both invariant helpers live in both trees.
+    # Only six files differ. All three invariant helpers live in both trees.
     for name in source.DELTA:
         (root/name).write_bytes(b'# synthetic parent\n')
     if defect:
@@ -185,7 +185,14 @@ def fixture_repo(tmp_path, monkeypatch, defect=''):
         (root/name).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(ROOT/name, root/name)
     revision = commit()
-    assert len(git(root, 'ls-files').splitlines()) == 92
+    files = git(root, 'ls-files').splitlines()
+    assert len(files) == 92
+    for tip in (base, revision):
+        assert git(root, 'ls-tree', '-r', '--name-only', tip).splitlines() == files
+        for helper in ('_storage_evidence', '_storage_cases', '_storage_windows'):
+            name = f'scripts/{helper}.py'
+            assert git(root, 'rev-parse', f'{tip}:{name}') == git(root, 'hash-object', name)
+            assert (root/name).read_bytes() == (ROOT/name).read_bytes()
     assert set(git(root, 'diff', '--name-only', base, revision).splitlines()) == source.DELTA
     (root/'.venv').mkdir()
     (root/'.venv/sitecustomize.py').write_text('raise SystemExit(99)')
@@ -841,6 +848,9 @@ def public_result(c, capsys):
     assert runner.terminal(c.watch, c.run, result) == code
     message, = capsys.readouterr().out.splitlines()
     private = json.loads((c.logs/'outcome.json').read_bytes())
+    assert c.watch.settle() == c.watch.publish() == c.watch.completion == result
+    assert private['cleanup'] == c.watch.decision.cleanup
+    assert ('cleanup confirmed' if private['cleanup'] else 'cleanup unconfirmed') in message
     assert (private['exit'], private['reason']) == (code, reason)
     assert message.startswith(evidence.CODES[code]+' ') and reason in message
     assert f"{private['completed']}/17" in message and c.host.closes == 1
@@ -1011,7 +1021,8 @@ def test_settlement_clock_boundary(delta, overall):
     w.propose(evidence.Record('a'*16, None), candidate)
     now[0] = deadline+delta
     expected = candidate if delta < 0 else (3, 'TIMEOUT', None)
-    assert w.settle(candidate) == expected
+    assert w.settle(candidate) is w.completion is None
+    assert w.publish() == expected
     now[0] = deadline+100
     w.cancel = 'CANCELLED'
     assert w.settle() == w.settle((3, 'CLEANUP', None)) == expected
@@ -1029,7 +1040,8 @@ def test_pending_stop_survives_finalization(cause):
     w.finalize()
     assert w.cancel == cause
     w.check()  # Bounded diagnostic time, not permission to return success.
-    assert w.settle((0, 'OK', ('unit', 'unit'))) == (3, cause, None)
+    assert w.settle((0, 'OK', ('unit', 'unit'))) is None
+    assert w.publish() == (3, cause, None)
 
 
 @pytest.mark.parametrize('mode', ['cancel', 'error', 'cancel-error', 'stuck'])
@@ -1089,19 +1101,111 @@ def test_close_error_retains_prior_assertion(tmp_path, monkeypatch, capsys):
 
 
 def test_outcome_handle_refusal(tmp_path):
+    assert_reservation_refused(tmp_path, 'outcome.json')
+    other = tmp_path/'logs'
+    other.mkdir()
+    assert_reservation_refused(other, 'outcome.pending')
+
+
+def assert_reservation_refused(tmp_path, name):
+    sentinel = tmp_path/name
+    sentinel.write_bytes(b'prior')
     w = runner.Watch(time.monotonic())
     w.managed = True
-    path = tmp_path/'outcome.json'
-    path.write_bytes(b'prior')
-    with pytest.raises(FileExistsError):
-        w.reserve(path)
-    assert path.read_bytes() == b'prior'
-    w.reserve(tmp_path/'new')
-    w.outcome.close()
-    candidate = (0, 'OK', ('unit', 'unit'))
-    w.propose(evidence.Record('d'*16, None), candidate)
-    w.settle(candidate)
+    with pytest.raises(source.Stop, match='COLLISION'):
+        w.reserve(tmp_path/'outcome.json')
+    assert w.required and w.outcome is None
+    with pytest.raises(source.Stop, match='OUTCOME'):
+        w.reserve(tmp_path/'other')
+    assert list(tmp_path.iterdir()) == [sentinel] and sentinel.read_bytes() == b'prior'
+    w.settle((3, 'OUTCOME', None))
     assert w.publish() == (3, 'OUTCOME', None)
+
+
+@posix_job
+@pytest.mark.parametrize('name', ['outcome.json', 'outcome.pending'])
+def test_dangling_collision(tmp_path, name):
+    (tmp_path/name).symlink_to('missing')
+    w = runner.Watch(time.monotonic())
+    w.managed = True
+    with pytest.raises(source.Stop, match='COLLISION'):
+        w.reserve(tmp_path/'outcome.json')
+    assert (tmp_path/name).is_symlink() and not (tmp_path/'missing').exists()
+
+
+def test_reservation_denied_before_tests(tmp_path, monkeypatch, capsys):
+    c = make(tmp_path)
+    original = Path.open
+    attempts = []
+
+    def denied(path, *args, **kwargs):
+        if path.name == 'outcome.pending':
+            attempts.append(args[0])
+            raise PermissionError(CANARY)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'open', denied)
+    result = runner.bounded(c.watch, lambda: runner.run_controller(c))
+    assert result == c.watch.publish() == c.watch.completion == (3, 'OUTCOME', None)
+    assert attempts == ['xb'] and c.host.closes == 1 and not list(c.logs.iterdir())
+    assert runner.terminal(c.watch, c.run, result) == 3
+    assert 'no ZIP (OUTCOME)' in capsys.readouterr().out
+
+
+def test_managed_success_needs_reservation(tmp_path):
+    w = runner.Watch(time.monotonic())
+    result = (0, 'OK', ('unit', 'unit'))
+    w.propose(evidence.Record('a'*16, None), result)
+    assert runner.bounded(w, lambda: result) == (3, 'OUTCOME', None)
+    c = make(tmp_path)
+    assert runner.bounded(c.watch, lambda: (2, 'HOST', None)) == (2, 'HOST', None)
+    assert not c.run.exists()
+
+
+@pytest.mark.parametrize('cause', ['CANCELLED', 'TIMEOUT', 'ASSERTION'])
+def test_first_at_classification_boundary(tmp_path, cause):
+    now = [0.]
+    w = runner.Watch(0, lambda: now[0], lambda text: None)
+    c = make(tmp_path, watch=w)
+    w.transition('g1', 'test', c.record)
+    if cause == 'CANCELLED':
+        w.cancel = cause
+        w.finalize()
+        w.transition('recheck', 'later', c.record)
+    else:
+        now[0] = w.left() - (.001 if cause == 'ASSERTION' else 0)
+    c.record_failure(source.Stop('ASSERTION', 1))
+    assert c.record.first == w.first == ('g1', cause)
+    w.cancel = 'CANCELLED'
+    c.record_failure(source.Stop('IO'))
+    w.propose(c.record, (3, cause, None))
+    assert w.first == c.record.first == ('g1', cause)
+    assert w.cancel == ('TIMEOUT' if cause == 'TIMEOUT' else 'CANCELLED')
+
+
+def test_supervision_failure_before_termination(tmp_path):
+    c = make(tmp_path)
+    seen = []
+
+    class BrokenJob:
+        def start(self, *args):
+            raise source.Stop('STARTUP')
+
+        def empty(self):
+            return False
+
+        def terminate(self):
+            seen.append((c.record.first, c.watch.first))
+            raise OSError(CANARY)
+
+        def close(self):
+            pass
+
+    c.job = BrokenJob
+    with pytest.raises(source.Stop, match='CLEANUP'):
+        c.supervise([], c.run, (), (), None)
+    assert seen == [(('admission', 'STARTUP'),)*2]
+    assert not c.record.cleanup
 
 
 @posix_job
@@ -1110,7 +1214,7 @@ def test_exact_repair_lineage(tmp_path, monkeypatch, mode):
     root, rev = fixture_repo(tmp_path, monkeypatch)
     assert source.DELTA == {
         'scripts/qualify_windows_storage.py', 'scripts/_storage_source.py',
-        'scripts/_storage_evidence.py', 'tests/test_windows_storage_runner.py',
+        'tests/test_windows_storage_runner.py',
         'CHANGELOG.md', 'RUNNING.md', 'docs/TESTING_STRATEGY.md'}
     if mode == 'revision':
         rev = '0'*40
@@ -1144,18 +1248,325 @@ def test_delivery_failure_retains_assertion(tmp_path, monkeypatch, capsys):
     assert private['completed'] == 1 and not (c.logs/'g2.out').exists()
 
 
-def test_outcome_sync_failure_withholds_success(tmp_path, monkeypatch):
+def successful_proposal(target):
     w = runner.Watch(time.monotonic())
     w.managed = True
-    path = tmp_path/'reserved'
-    w.reserve(path)
+    w.reserve(target)
     candidate = (0, 'OK', ('unit', 'unit'))
     w.propose(evidence.Record('a'*16, None), candidate)
     w.settle(candidate)
+    assert w.frozen and w.completion is None
+    return w
+
+
+def test_outcome_sync_failure_withholds_success(tmp_path, monkeypatch):
+    target = tmp_path/'outcome.json'
+    w = successful_proposal(target)
+    calls = []
 
     def fail_sync(fd):
+        calls.append('sync')
         raise OSError(CANARY)
 
-    monkeypatch.setattr(os, 'fsync', fail_sync)
-    assert w.publish() == (3, 'OUTCOME', None)
-    assert not path.read_bytes()
+    def unavailable(*args, **kwargs):
+        calls.append('unexpected')
+        raise OSError(CANARY)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'fsync', fail_sync)
+        for name in ('unlink', 'remove', 'truncate', 'ftruncate'):
+            patch.setattr(os, name, unavailable, raising=False)
+        patch.setattr(Path, 'open', unavailable)
+        assert w.publish() == w.publish() == w.settle() == (3, 'OUTCOME', None)
+    assert calls == ['sync'] and w.outcome.stream.closed
+    assert not target.exists() and json.loads(w.outcome.pending.read_bytes())['exit'] == 0
+
+
+@posix_job
+@pytest.mark.parametrize('fault', ['final', 'pending', 'parent', 'link', 'redirect',
+                                   'encode', 'short', 'promotion', 'closed'])
+def test_failed_stage_never_commits(tmp_path, monkeypatch, fault):
+    directory = tmp_path/'l'
+    directory.mkdir()
+    target = directory/'outcome.json'
+    w = successful_proposal(target)
+    stage, stream = w.outcome.pending, w.outcome.stream
+    sentinel = None
+    calls = []
+
+    def refuse(*args, **kwargs):
+        calls.append(fault)
+        raise OSError(CANARY)
+
+    def short(data):
+        calls.append(fault)
+        return os.write(stream.fileno(), data[:5])
+
+    if fault == 'closed':
+        stream.close()
+    elif fault == 'encode':
+        monkeypatch.setattr(evidence, 'encode', refuse)
+    elif fault == 'short':
+        monkeypatch.setattr(stream, 'write', short)
+    elif fault == 'promotion':
+        monkeypatch.setattr(os, 'link', refuse)
+    elif fault == 'final':
+        sentinel = target
+    elif fault == 'pending':
+        stage.rename(tmp_path/'old')
+        sentinel = stage
+    elif fault == 'parent':
+        directory.rename(tmp_path/'old')
+        directory.mkdir()
+        os.link(tmp_path/'old'/stage.name, stage)
+        (tmp_path/'old'/stage.name).unlink()  # Same single-link file, different parent.
+    elif fault == 'link':
+        os.link(stage, tmp_path/'other')
+    elif fault == 'redirect':
+        stage.rename(tmp_path/'old')
+        sentinel = tmp_path/'foreign'
+        stage.symlink_to(sentinel)
+    if sentinel:
+        sentinel.write_bytes(b'foreign')
+    assert w.publish() == w.completion == w.settle() == w.publish() == (3, 'OUTCOME', None)
+    assert stream.closed and w.issue == 'OUTCOME'
+    assert calls == ([fault] if fault in ('encode', 'short', 'promotion') else [])
+    assert target.exists() == (fault == 'final')
+    if sentinel:
+        assert sentinel.read_bytes() == b'foreign'
+    if fault == 'short':
+        assert stage.stat().st_size == 5
+    if fault == 'promotion':
+        assert json.loads(stage.read_bytes())['exit'] == 0
+    assert set(directory.iterdir()) == ({stage, target} if fault == 'final' else {stage})
+
+
+@pytest.mark.parametrize('expired', [True, False])
+def test_recording_fault_preserves_first_and_cleanup(tmp_path, capsys, expired):
+    now = [0.]
+    w = runner.Watch(0, lambda: now[0], lambda text: None)
+    c = make(tmp_path, watch=w)
+    w.managed = True
+    w.reserve(tmp_path/'outcome.json')
+    w.transition('g1', 'test', c.record)
+    c.record_failure(source.Stop('ASSERTION', 1))
+    w.tick('finished', finished=True)
+    if expired:
+        w.cancel = 'CANCELLED'
+        now[0] = evidence.BUDGETS['cleanup']
+        w.settle()
+    else:
+        result = (1, 'ASSERTION', ('unit', 'unit'))
+        w.propose(c.record, result)
+        w.settle(result)
+    w.outcome.stream.close()
+    assert w.publish() == w.completion == (3, 'ASSERTION', None)
+    assert w.issue == 'OUTCOME' and w.first == ('g1', 'ASSERTION')
+    assert w.decision.cleanup == (not expired) and not w.outcome.target.exists()
+    assert runner.terminal(w, c.run, w.completion) == 3
+    message, = capsys.readouterr().out.splitlines()
+    assert 'first g1 ASSERTION' in message and 'issue OUTCOME' in message
+    assert ('stop CANCELLED' in message) == ('cleanup unconfirmed' in message) == expired
+    assert 'no ZIP' in message and 'unit' not in message
+
+
+def observe_recording(tmp_path, monkeypatch, mode):
+    """Real selection with a controlled reporting or recheck boundary."""
+    held = mode in ('recheck', 'cancel')
+    root, rev = fixture_repo(tmp_path, monkeypatch, 'assert False' if held else '')
+    now = [0.]
+    w = runner.Watch(0, lambda: now[0], lambda text: None)
+    c = make(tmp_path, root, rev, watch=w)
+    target, pending = c.logs/'outcome.json', c.logs/'outcome.pending'
+    resume, returned = threading.Event(), threading.Event()
+    obs = dict(scope='PORTABLE', injected=mode)
+    first = ('g1', 'ASSERTION')
+    stop = 'CANCELLED' if mode == 'cancel' else 'TIMEOUT'
+    settle = w.settle
+
+    def settled(result=None):
+        answer = settle(result)
+        if result is not None:
+            returned.set()
+        return answer
+
+    monkeypatch.setattr(w, 'settle', settled)
+    if held:
+        boundaries = c.boundaries
+
+        def before_diagnostic():
+            if c.record.first and w.phase == 'g1':
+                obs['before_diagnostic'] = w.first
+            boundaries()
+
+        def recheck():
+            assert w.first == c.record.first == first and c.record.traces[0].verified
+            obs.update(established_first=w.first, verified_g1=True)
+            if mode == 'cancel':
+                assert now[0] < w.left()
+                w.cancel = stop
+                now[0] += evidence.BUDGETS['cleanup']
+            else:
+                now[0] = w.left()+evidence.BUDGETS['cleanup']
+            obs['resumed'] = resume.wait(10)
+
+        monkeypatch.setattr(c, 'boundaries', before_diagnostic)
+        monkeypatch.setattr(c.repo, 'recheck', recheck)
+    else:
+        reserved_stream_control(c, monkeypatch, mode, obs)
+
+    def read_final():
+        return target.read_bytes() if target.exists() else None
+
+    try:
+        result = runner.bounded(w, lambda: runner.run_controller(c))
+        raw = read_final()
+        obs['host_released_at_return'] = c.host.closes == 1
+        assert c.host.closes == int(not held)
+        assert w.completion == w.publish() == w.settle() == result
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = runner.terminal(w, c.run, result)
+        message, = output.getvalue().splitlines()
+        assert code == result[0] and message.startswith(evidence.CODES[code]+' ')
+        assert w.decision.cleanup == (not held)
+        if held:
+            assert 'resumed' not in obs and obs['before_diagnostic'] == first
+            assert result == (3, 'ASSERTION', None)
+            assert w.first == first and w.cancel == stop and w.issue == 'CLEANUP'
+            assert w.completed == 1 and not (c.logs/'g2.out').exists()
+            assert message == (f'INCOMPLETE first g1 ASSERTION | stop {stop} | issue CLEANUP | '
+                               f'1/17 | cleanup unconfirmed | private {c.run} | no ZIP (ASSERTION)')
+        else:
+            assert w.completed == 17 and w.first is w.cancel is None
+            assert [t.completed for t in c.record.traces] == [11, 6]
+            assert all(t.verified for t in c.record.traces)
+            assert hashlib.sha256(c.record.report).hexdigest() == source.DIGEST
+            assert obs['stream'] == ['write', 'sync', 'close']
+            assert obs['promotions'] == int(mode == 'success')
+            assert '17/17 | cleanup confirmed' in message
+            candidate, = c.run.glob('*.zip')
+            digest = evidence.verify(candidate, c.record)
+            assert digest == obs['candidate_digest']
+            obs['candidate_unchanged'] = True
+            if mode == 'close':
+                assert obs['injected_after_write_and_sync'] and raw is None
+                assert json.loads(pending.read_bytes())['exit'] == 0
+                assert result == (3, 'OUTCOME', None) and w.issue == 'OUTCOME'
+                assert message == (f'INCOMPLETE OUTCOME | 17/17 | cleanup confirmed | '
+                                   f'private {c.run} | no ZIP (OUTCOME)')
+            else:
+                assert obs['barrier'] and pending.samefile(target)
+                assert result == (0, 'OK', (candidate, digest))
+                assert str(candidate) in message and digest in message
+                message = message.replace(str(candidate), '<delivery>')
+        if not result[2]:
+            assert 'no ZIP' in message and '.zip' not in message and 'SHA-256' not in message
+        private = json.loads(raw) if raw else None
+        if mode != 'close':
+            assert private == dict(exit=code, reason=result[1], completed=w.completed,
+                                   first=list(first) if held else None, stop=stop if held else None,
+                                   cleanup=not held, issue='CLEANUP' if held else None,
+                                   delivery=None if held else str(candidate),
+                                   sha256=None if held else digest)
+            private['names_delivery'] = bool(private.pop('delivery'))
+            private['has_digest'] = bool(private.pop('sha256'))
+        obs.update(private=private, terminal=message.replace(str(c.run), '<private>'),
+                   public=[code, result[1], bool(result[2])])
+    finally:
+        resume.set()
+        assert returned.wait(5)
+    assert c.host.closes == 1 and read_final() == raw
+    assert w.publish() == w.settle() == w.completion == result
+    if held:
+        assert obs['resumed'] and c.record.first == w.first == first and w.completed == 1
+        assert not (c.logs/'g2.out').exists() and not list(c.run.glob('*.zip'))
+    else:
+        assert hashlib.sha256(candidate.read_bytes()).hexdigest() == digest
+        assert obs['promotions'] == int(mode == 'success')
+    obs.update(host_closes=c.host.closes, outcome_stable_after_release=True,
+               internal_settlement=[*w.completion[:2], bool(w.completion[2])])
+    return code, obs
+
+
+def reserved_stream_control(c, monkeypatch, mode, obs):
+    w = c.watch
+    reserve, sync, link = w.reserve, os.fsync, os.link
+    obs.update(stream=[], promotions=0)
+
+    def wrap(target, bound=None):
+        reserve(target, bound)
+        real = w.outcome.stream
+        fd = real.fileno()
+        assert not os.get_inheritable(fd)
+
+        def provisional():
+            assert w.frozen and w.completion is None and not target.exists()
+            assert c.host.closes == 1 and w.completed == 17
+
+        class Stage:
+            def __enter__(self):
+                provisional()
+                assert os.fstat(fd).st_size == 0
+                obs['candidate_digest'] = w.decision.result[2][1]
+                return real
+
+            def __exit__(self, error, *_):
+                provisional()
+                real.close()
+                provisional()
+                assert error is None and real.closed and obs['stream'] == ['write', 'sync']
+                obs['stream'].append('close')
+                if mode == 'close':
+                    obs['injected_after_write_and_sync'] = True
+                    raise OSError(CANARY)
+
+        def synchronize(file):
+            if file != fd:
+                return sync(file)
+            provisional()
+            assert os.fstat(file).st_size > 0
+            obs['stream'].append('write')
+            sync(file)
+            provisional()
+            obs['stream'].append('sync')
+
+        def promote(stage, final, *, follow_symlinks=True):
+            if stage != w.outcome.pending:
+                return link(stage, final, follow_symlinks=follow_symlinks)
+            assert stage == w.outcome.pending and final == target and not follow_symlinks
+            provisional()
+            assert obs['stream'][-1] == 'close' and real.closed
+            obs['promotions'] += 1
+            decision = w.decision
+
+            def late_worker():
+                w.cancel = 'CANCELLED'
+                w.finalize()
+                w.propose(evidence.Record('d'*16, None), (3, 'CLEANUP', None))
+                with pytest.raises(source.Stop):
+                    reserve(target)
+                with pytest.raises(source.Stop):
+                    w.tick('late', finished=True)
+                assert w.settle((3, 'CLEANUP', None)) is w.publish() is None
+                obs['barrier'] = True
+
+            other = threading.Thread(target=late_worker)
+            other.start()
+            other.join(3)
+            assert not other.is_alive() and obs['barrier']
+            assert w.decision is decision and w.cancel is w.issue is None
+            provisional()
+            link(stage, final, follow_symlinks=False)
+
+        w.outcome.stream = Stage()
+        monkeypatch.setattr(os, 'fsync', synchronize)
+        monkeypatch.setattr(os, 'link', promote)
+
+    monkeypatch.setattr(w, 'reserve', wrap)
+
+
+@posix_job
+@pytest.mark.parametrize('mode', ['close', 'recheck', 'cancel', 'success'])
+def test_recording_boundary(tmp_path, monkeypatch, mode):
+    observe_recording(tmp_path, monkeypatch, mode)
