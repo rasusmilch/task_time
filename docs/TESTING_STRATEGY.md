@@ -111,9 +111,13 @@ another OS. No Windows execution or qualification follows from these tests.
 
 The [operator command](../RUNNING.md#optional-windows-storage-check) is separate
 from application launch. Its [controller](../scripts/qualify_windows_storage.py)
-uses the standard library. The supplied commit must be the one reviewed child
-of 0d4127f5bee5ff0f6deb2ae2370fcb007682a94c. The operator must trust the
-bootstrap, interpreter, installed packages and local Git installation before
+uses the standard library. The independently supplied revision must have
+sole parent ca2cc563a5c37f91e4cce16ce2eb61d5d1051876 with parent tree
+573f4a07d4c09e42ba98bdb0910749143588a50e. Both trees contain the same 92
+regular paths. Exactly seven files change contents. They are the controller,
+evidence and source helpers, runner tests, RUNNING.md, this strategy and the
+root changelog. The Windows helper and inventory remain byte-identical.
+The operator must trust the bootstrap, interpreter, packages and local Git before
 invocation. The command cannot establish workplace permission, absence of
 sync agents or exclusive control against another writer with equivalent rights.
 
@@ -151,7 +155,20 @@ command, 180 per group, 90 without meaningful child progress, 15 for cleanup,
 reserved. A watchdog reports elapsed and idle time independently of the
 worker. Blocking kernel, storage, console and process creation calls cannot
 always be interrupted synchronously. Late success cannot establish a pass.
-Uncertain cleanup prevents delivery. Preserve ambiguous files for local review.
+Completion and the watchdog share a single decision after host release.
+Equality with a deadline counts as expiry. Diagnostic time preserves the
+original stop. Private numbered records and installed archives are provisional.
+The controller reserves the exclusive private l/outcome.json handle before
+release. Only a matching verified diagnostic and confirmed cleanup can support
+exit 4. A late stop after a PASS archive yields exit 3 and withholds that file
+unchanged. Uncertain cleanup or outcome recording also prevents sharing.
+
+An assertion requires an exact passing prefix, a failed call with passing
+setup and teardown, matching JUnit identity and both exits 1. The ordered
+pytest console must agree on progress, one full case-sensitive FAILED node,
+including literal parameters, the stop footer and totals. Details stay private.
+A contradiction preserves the independently observed assertion and marks the
+group unverified with a separate console issue and exit 3.
 
 The [evidence format](../scripts/_storage_evidence.py) uses schema 1. Fixed
 summary fields distinguish the first cause, subsequent evidence problems,
@@ -171,9 +188,14 @@ including the snapshot, logs, databases, paths or JUnit.
 | 4 | Deadline or cancellation with verified cleanup and diagnostic delivery |
 
 The [runner controls](../tests/test_windows_storage_runner.py) use disposable
-local repositories and real children. PORTABLE samples include synthetic
-fixture commit identities and a deliberate failure. Count the ordinary
-selectors separately. Linux process groups do not exercise native job objects.
+local repositories and real children. Cover close races with controlled clocks,
+mutations of real assertion summaries, first and later failures in both groups,
+and exact helper discovery with conflicting imports. Only the guarded Windows
+tests execute the Windows helper. Discovery on Linux is a portable control.
+Synthetic fixtures keep the unchanged helpers in the parent. Separately check
+the real commit and fetched copy with the published pins in disposable full
+clones. Count ordinary selectors separately. Linux process groups do not
+exercise native job objects.
 Windows host admission, ACLs, path and interpreter behavior, both PowerShell
 hosts, Git for Windows, nested job containment, shutdown and NTFS delivery
 remain unverified until observed there. A future pass covers only those 17

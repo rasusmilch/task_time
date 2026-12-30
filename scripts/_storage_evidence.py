@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 import zipfile
 
 from _storage_source import BASE, DIGEST, REPORT, Stop, fresh, identity, read, require, write
-from _storage_cases import CASES
+from _storage_cases import CASES, nodes
 
 BUDGETS = dict(admission=120, group=180, git=30, idle=90, cleanup=15, final=60, overall=600)
 STEPS = ('admission', 'probe', 'inert', 'source', 'runtime', 'g1', 'g2', 'report',
@@ -56,7 +56,7 @@ class Trace:
         self.events = []
         self.index, self.next = -1, 'collection'
         self.binding = self.exit = self.native = None
-        self.verified = False
+        self.verified = self.assertion = False
 
     def accept(self, event):
         require(type(event) is list and len(event) == 5, 'EVENTS')
@@ -136,7 +136,10 @@ class Trace:
                     and row['call'] == 'assertion' and row['errors'].get('call', [None])[0]
                     == 'AssertionError' and all(r['status'] == 'PASS'
                     for r in self.rows[:self.index]), 'STAGES')
-            failure_console(stdout, self.index, path)
+            # Preserve the independent call and JUnit finding even when the
+            # terminal summary contradicts it. Only full agreement verifies it.
+            self.assertion = True
+            failure_console(stdout, self.group, self.index, path)
             self.verified = True
             raise Stop('ASSERTION', 1)
         require(self.completed == len(self.rows) and
@@ -175,36 +178,51 @@ def junit(data, count):
     return results
 
 
-def lines(raw, path):
+def lines(raw):
     require(len(raw) <= 524288 and raw.endswith(b'\n'), 'CONSOLE')
     try:
         text = raw.decode('utf-8').replace('\r\n', '\n')
     except UnicodeError as exc:
         raise Stop('CONSOLE') from exc
-    result = text[:-1].split('\n')
-    for i, line in enumerate(result):
-        if re.fullmatch('-+ generated xml file: ' + re.escape(str(path)) + ' -+', line):
-            result.pop(i)
-            break
-    return result
+    require('\r' not in text and '\0' not in text, 'CONSOLE')
+    return text[:-1].split('\n')
+
+
+def announcement(line, path):
+    return re.fullmatch('-+ generated xml file: ' + re.escape(str(path)) + ' -+', line)
 
 
 def console(raw, count, path):
-    output = lines(raw, path)
+    output = lines(raw)
+    if len(output) == 3 and announcement(output[1], path):
+        output.pop(1)
     require(len(output) == 2 and re.fullmatch(r'\.{%d} +\[100%%\]' % count, output[0])
             and re.fullmatch(fr'{count} passed in \d+\.\d+s( \(\d+:\d+:\d+\))?',
                              output[1]), 'CONSOLE')
 
 
-def failure_console(raw, index, path):
-    output = lines(raw, path)
+def failure_console(raw, group, index, path):
+    output = lines(raw)
+    approved = nodes(group)
+    percent = 100 * (index + 1) // len(approved)
+    require(len(output) >= 7 and re.fullmatch(
+        r'\.{%d}F(?: +\[ *%d%%\])?' % (index, percent), output[0])
+        and re.fullmatch(r'=+ FAILURES =+', output[1]), 'CONSOLE')
+
+    # Parse the fixed tail positionally. A traceback is never an identity source.
+    boundary, failed, stop, totals = output[-4:]
     prefix = f'1 failed, {index} passed' if index else '1 failed'
-    require(output[0].rstrip() == '.'*index+'F' or
-            re.fullmatch(r'\.{%d}F +\[ *\d+%%\]' % index, output[0]), 'CONSOLE')
-    require(any(' FAILURES ' in line for line in output)
-            and any('stopping after 1 failures' in line for line in output)
-            and re.fullmatch(prefix + r' in \d+\.\d+s( \(\d+:\d+:\d+\))?', output[-1]),
-            'CONSOLE')
+    require(re.fullmatch(r'=+ short test summary info =+', boundary)
+            and re.fullmatch('FAILED ' + re.escape(approved[index]) + r'(?: - \S.*)?', failed)
+            and re.fullmatch(r'!+ stopping after 1 failures !+', stop)
+            and re.fullmatch(prefix + r' in \d+\.\d+s( \(\d+:\d+:\d+\))?', totals), 'CONSOLE')
+    body = output[2:-4]
+    if announcement(body[-1], path):
+        body.pop()
+    require(any(line.strip() for line in body), 'CONSOLE')
+    for line in body:
+        require(not re.match(r'(?:=+ (?:FAILURES|short test summary info) =+|FAILED |'
+                             r'!+ stopping after |-+ generated xml file: )', line), 'CONSOLE')
 
 
 def chicago(base, logs, binding):
@@ -253,6 +271,9 @@ class Record:
         self.times = {}
 
     def fail(self, step, error):
+        if (not self.first and error.reason == 'CONSOLE' and step in ('g1', 'g2')
+                and self.traces[int(step[1])-1].assertion):
+            self.first = (step, 'ASSERTION')
         if not self.first:
             self.first = (step, error.reason)
             self.code = error.code

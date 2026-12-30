@@ -169,7 +169,7 @@ repository root, substitute the reviewed 40-character commit, trusted standalone
 or venv python.exe and existing private test parent in this single command.
 
 ~~~powershell
-& '.\.venv\Scripts\python.exe' -I -B -S '.\scripts\qualify_windows_storage.py' --expected-revision 'FULL_REVIEWED_RUNNER_COMMIT' --work-root 'C:\CQ'
+& '.\.venv\Scripts\python.exe' -I -B -S '.\scripts\qualify_windows_storage.py' --expected-revision 'FULL_REVIEWED_4B_COMMIT' --work-root 'C:\CQ'
 ~~~
 
 C:\CQ is an example. You must have permission, exclusive control and short,
@@ -177,9 +177,11 @@ local, unsynchronized NTFS paths. Keep the parent separate from source, tools
 and application data. Only your account, SYSTEM and local Administrators may
 have access. No prompts or desktop interaction are expected.
 
-Keep the entire run private. Only the exact Chronicle-Storage-*.zip identified
-with its digest in the final status is a candidate for manual review and
-permitted sharing. On refusal or interruption, preserve the first reason and
-private files. Do not retry automatically or share another file. A failure to
-launch, unsafe location or incomplete delivery can leave no review ZIP.
+Keep the entire run private. Wait for the final status after host release.
+Only the exact Chronicle-Storage-*.zip named there with its digest is a
+candidate for manual review and permitted sharing. A ZIP on disk can still
+be provisional. A late timeout or cancellation can leave all 17 tests
+complete and an earlier PASS archive withheld. If the status says no ZIP,
+is missing or disagrees with the private outcome, keep every file private.
+Preserve the first reason and all evidence. Do not retry automatically.
 See the [scope and limits](docs/TESTING_STRATEGY.md#bounded-windows-storage-check).

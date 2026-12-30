@@ -1,5 +1,7 @@
 """Development controls only. PORTABLE runs make no Windows qualification claim."""
+from contextlib import contextmanager
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -8,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 
@@ -70,6 +73,11 @@ CANARY = 'DO_NOT_SHARE_77'
 
 
 class PortableHost:
+    closes = 0
+
+    def close(self):
+        self.closes += 1
+
     build = system = None
     image = Path(sys.executable).resolve()
     site = Path(pytest.__file__).parents[1]
@@ -134,15 +142,29 @@ def fixture_repo(tmp_path, monkeypatch, defect=''):
     root.mkdir()
     git(root, 'init', '-q', '-b', source.BRANCH)
     git(root, 'remote', 'add', 'origin', source.ORIGIN)
-    for name in ('src', 'tests', 'scripts'):
-        shutil.copytree(ROOT/name, root/name, ignore=shutil.ignore_patterns(
-            '__pycache__', '*.pyc', 'test_windows_storage_runner.py', '*storage*.py'
-            if name == 'scripts' else 'no-match'))
-    for name in ('pyproject.toml', '.gitignore'):
+    for name in ('src', 'tests', 'scripts', 'docs'):
+        shutil.copytree(ROOT/name, root/name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    for name in ('.gitignore', '.gitkeep', 'AGENTS.md', 'README.md', 'pyproject.toml',
+                 'requirements.txt', 'run_chronicle.py'):
         shutil.copyfile(ROOT/name, root/name)
+    # Only these seven files differ. Both invariant helpers live in both trees.
+    for name in source.DELTA:
+        (root/name).write_bytes(b'# synthetic parent\n')
     if defect:
         path = root/'tests/test_store.py'
-        if defect == 'extra':
+        if defect in ('foreign', 'reviewed', 'weekly'):
+            file, signature, condition = {
+                'foreign': ('test_store', 'test_invalid_current_database_refuses(client,damage)',
+                            "damage != 'foreign'"),
+                'reviewed': ('test_report_integrity', 'test_genuine_registered_observations'
+                             '(tmp_path, monkeypatch, era, commit)', "era != 'reviewed'"),
+                'weekly': ('test_weekly', 'test_chicago_week_and_registered_bytes(client, tmp_path)',
+                           'False'),
+            }[defect]
+            path = root/'tests'/f'{file}.py'
+            start = f'def {signature}:\n'
+            text = path.read_text().replace(start, start+f'    assert {condition}, "{CANARY}"\n')
+        elif defect == 'extra':
             text = path.read_text() + '\ndef test_extra():\n    assert False\n'
         else:
             text = path.read_text().replace('    s=client.store;c=',
@@ -163,6 +185,8 @@ def fixture_repo(tmp_path, monkeypatch, defect=''):
         (root/name).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(ROOT/name, root/name)
     revision = commit()
+    assert len(git(root, 'ls-files').splitlines()) == 92
+    assert set(git(root, 'diff', '--name-only', base, revision).splitlines()) == source.DELTA
     (root/'.venv').mkdir()
     (root/'.venv/sitecustomize.py').write_text('raise SystemExit(99)')
     return root, revision
@@ -204,7 +228,7 @@ def independent(path, digest):
     ('stderr', 3),
 ])
 @posix_job
-def test_portable_selection(tmp_path, monkeypatch, defect, expected):
+def test_portable_selection(tmp_path, monkeypatch, capsys, defect, expected):
     if defect == 'stderr':
         # Bypass pytest's fd capture by writing through its session teardown below.
         defect = f'import atexit, sys; atexit.register(lambda:print("{CANARY}",file=sys.stderr))'
@@ -213,7 +237,8 @@ def test_portable_selection(tmp_path, monkeypatch, defect, expected):
     monkeypatch.setenv('PYTEST_ADDOPTS', '--collect-only')
     monkeypatch.setenv('PYTHONPATH', str(root/'.venv'))
     monkeypatch.setenv('CHRONICLE_CAPTURE', '1')
-    code, reason, delivery = runner.bounded(c.watch, c.execute)
+    (code, reason, delivery), private = public_result(c, capsys)
+    assert private['cleanup']
     assert os.environ['PYTEST_ADDOPTS'] == '--collect-only'
     assert not {'PYTEST_ADDOPTS', 'PYTHONPATH', 'CHRONICLE_CAPTURE'}.intersection(c.env)
     assert code == expected and delivery, (code, reason, c.record.first)
@@ -225,8 +250,8 @@ def test_portable_selection(tmp_path, monkeypatch, defect, expected):
         assert hashlib.sha256((c.logs/source.REPORT).read_bytes()).hexdigest() == source.DIGEST
         shutil.copyfile(delivery[0], tmp_path/'PORTABLE-success.zip')
         assert evidence.verify(delivery[0], c.record) == delivery[1]
-        with pytest.raises(source.Stop):
-            evidence.deliver(c.run, c.record, c.guard)
+        with pytest.raises(source.Stop, match='COLLISION'):
+            evidence.deliver(c.run, c.record, c.boundaries)
         with monkeypatch.context() as patch:
             patch.setattr(evidence, 'read', lambda *args: b'truncated')
             with pytest.raises(source.Stop):
@@ -522,7 +547,6 @@ def test_stops_only_owned_group(tmp_path, kind, monkeypatch):
         prefix = b'\n'.join(good_stream().splitlines()[:2])+b'\n'
         program = f'open("l/g1.events","xb").write({prefix!r})\n'+program
     if kind == 'cancel':
-        import threading
         threading.Timer(.1, lambda: setattr(c.watch, 'cancel', 'CANCELLED')).start()
     unrelated = subprocess.Popen([sys.executable, '-I', '-S', '-c', 'input()'],
                                  stdin=subprocess.PIPE)
@@ -597,12 +621,72 @@ def test_no_escape_and_deadline_precedence(tmp_path):
     assert w.left() == 91
 
 
+WINDOWS = ROOT/'scripts/_storage_windows.py'
+
+
+def windows_spec():
+    spec = importlib.util.spec_from_file_location('_storage_windows', WINDOWS)
+    assert spec and spec.loader and Path(spec.origin).resolve(strict=True) == WINDOWS
+    return spec
+
+
+@contextmanager
+def bound_source():
+    assert Path(source.__file__).resolve(strict=True) == ROOT/'scripts/_storage_source.py'
+    absent = object()
+    previous = sys.modules.get('_storage_source', absent)
+    sys.modules['_storage_source'] = source
+    try:
+        yield
+    finally:
+        if previous is absent:
+            sys.modules.pop('_storage_source', None)
+        else:
+            sys.modules['_storage_source'] = previous
+
+
+def windows_helper():
+    assert sys.platform == 'win32'
+    spec = windows_spec()
+    module = importlib.util.module_from_spec(spec)
+    with bound_source():
+        spec.loader.exec_module(module)
+    assert Path(module.__file__).resolve(strict=True) == WINDOWS
+    assert Path(module.__spec__.origin).resolve(strict=True) == WINDOWS
+    return module
+
+
+def test_windows_discovery(tmp_path, monkeypatch):
+    before = sys.path[:]
+    assert str(ROOT/'scripts') not in before
+    assert Path(windows_spec().origin) == WINDOWS
+    conflict = tmp_path/'_storage_windows.py'
+    conflict.write_text('raise AssertionError("ambient module executed")')
+    with monkeypatch.context() as patch:
+        patch.syspath_prepend(str(tmp_path))
+        for name in ('_storage_source', '_storage_windows'):
+            patch.setitem(sys.modules, name, object())
+        saved = {n: sys.modules[n] for n in ('_storage_source', '_storage_windows')}
+        assert Path(windows_spec().origin) == WINDOWS
+        with bound_source():
+            assert sys.modules['_storage_source'] is source
+        with pytest.raises(RuntimeError):
+            with bound_source():
+                raise RuntimeError('loader failure')
+        assert all(sys.modules[n] is value for n, value in saved.items())
+        wrong = importlib.util.spec_from_file_location('_storage_windows', conflict)
+        patch.setattr(importlib.util, 'spec_from_file_location', lambda *args: wrong)
+        with pytest.raises(AssertionError):
+            windows_spec()
+    assert sys.path == before
+
+
 native = pytest.mark.skipif(sys.platform != 'win32', reason='requires native Windows 11 x64')
 
 
 @native
 def test_native_host_and_interpreter(tmp_path):
-    import _storage_windows as win
+    win = windows_helper()
     assert win.platform() >= 22000
     assert win.user().startswith('S-1-')
     assert win.local(win.git_installation(), True)
@@ -615,7 +699,7 @@ def test_native_host_and_interpreter(tmp_path):
 
 @native
 def test_native_owned_descendant_and_cleanup(tmp_path):
-    import _storage_windows as win
+    win = windows_helper()
     job = win.Job()
     child = 'import time;time.sleep(12)'
     code = ('import subprocess,sys;subprocess.Popen([sys.executable,"-I","-S","-c",'
@@ -717,7 +801,7 @@ def test_source_drift_after_early_failure(tmp_path, monkeypatch):
 
 
 @posix_job
-def test_live_group_timeout_delivery(tmp_path, monkeypatch):
+def test_live_group_timeout_delivery(tmp_path, monkeypatch, capsys):
     root, revision = fixture_repo(tmp_path, monkeypatch)
 
     class Stall(PortableJob):
@@ -728,8 +812,10 @@ def test_live_group_timeout_delivery(tmp_path, monkeypatch):
 
     c = make(tmp_path, root, revision, job=Stall)
     monkeypatch.setitem(evidence.BUDGETS, 'group', .45)
-    code, reason, delivery = runner.bounded(c.watch, c.execute)
+    (code, reason, delivery), private = public_result(c, capsys)
     assert (code, reason) == (4, 'TIMEOUT')
+    assert private['stop'] == reason and private['cleanup']
+    shutil.copyfile(delivery[0], tmp_path/'PORTABLE-timeout.zip')
     summary, rows = independent(*delivery)
     assert summary['cleanup'] and summary['rechecked'] and summary['outcome'] == 'TIMEOUT'
     assert summary['groups'][0]['native'] == -signal.SIGKILL
@@ -746,3 +832,330 @@ def test_unconfirmed_job_never_delivers(tmp_path):
     c = make(tmp_path, job=Unconfirmed)
     assert c.execute() == (3, 'CLEANUP', None)
     assert not c.record.cleanup and not list(c.run.glob('*.zip'))
+
+
+def public_result(c, capsys):
+    result = runner.bounded(c.watch, lambda: runner.run_controller(c))
+    capsys.readouterr()
+    code, reason, delivery = result
+    assert runner.terminal(c.watch, c.run, result) == code
+    message, = capsys.readouterr().out.splitlines()
+    private = json.loads((c.logs/'outcome.json').read_bytes())
+    assert (private['exit'], private['reason']) == (code, reason)
+    assert message.startswith(evidence.CODES[code]+' ') and reason in message
+    assert f"{private['completed']}/17" in message and c.host.closes == 1
+    if delivery:
+        path, digest = delivery
+        assert private['delivery'] == str(path) and private['sha256'] == digest
+        assert str(path) in message and digest in message
+    else:
+        assert private['delivery'] is private['sha256'] is None
+        assert 'no ZIP' in message and '.zip' not in message
+    return result, private
+
+
+def assertion_check(c, group, data):
+    t = evidence.Trace(group)
+    t.native = c.record.traces[group-1].native
+    path = c.logs/f'g{group}.xml'
+    with pytest.raises(source.Stop) as stopped:
+        t.check(path.with_suffix('.events').read_bytes(), path.read_bytes(), data,
+                path.with_suffix('.err').read_bytes(), path)
+    return stopped.value.code, stopped.value.reason, t.verified
+
+
+@posix_job
+@pytest.mark.parametrize('defect,group,index', [
+    ('foreign', 1, 3), ('reviewed', 2, 3), ('weekly', 2, 5),
+])
+def test_real_assertion_positions(tmp_path, monkeypatch, capsys, defect, group, index):
+    root, rev = fixture_repo(tmp_path, monkeypatch, defect)
+    c = make(tmp_path, root, rev)
+    (code, reason, delivery), private = public_result(c, capsys)
+    assert (code, reason) == (1, 'ASSERTION')
+    summary, rows = independent(*delivery)
+    assert summary['groups'][group-1]['verified']
+    assert summary['evidence_issue'] is None and summary['chicago'] is None
+    position = index + (11 if group == 2 else 0)
+    assert private['completed'] == position+1
+    assert all(r['status'] == 'PASS' for r in rows[:position])
+    assert rows[position]['call'] == 'assertion' and rows[position]['agreement']
+    assert all(r['status'] == 'NOT RUN' for r in rows[position+1:])
+    path = c.logs/f'g{group}.xml'
+    raw = path.with_suffix('.out').read_bytes()
+    lines = raw.splitlines()
+    node = cases.nodes(group)[index].encode()
+    assert lines[-3].startswith(b'FAILED '+node)
+    good = (1, 'ASSERTION', True)
+    bad = (3, 'CONSOLE', False)
+
+    def replay(parts, ending=b'\n'):
+        return assertion_check(c, group, ending.join(parts)+ending)
+
+    lines[-3] = b'FAILED '+node
+    assert replay(lines) == good
+    lines[-3] += b' - '+CANARY.encode()
+    assert replay(lines, b'\r\n') == good
+    percent = 100*(index+1)//len(cases.CASES[group-1])
+    lines[0] = b'.'*index+b'F  [ %d%%]' % percent
+    assert replay(lines) == good
+    notice = b'--- generated xml file: '+str(path).encode()+b' ---'
+    assert replay(lines[:-4]+[notice]+lines[-4:]) == good
+    for identity in (node[:-1], node+b'X', node.upper(), node+b' extra',
+                     cases.nodes(group)[index-1].encode(), node+b' - '):
+        assert replay(lines[:-3]+[b'FAILED '+identity]+lines[-2:]) == bad
+    for i in (1, -4, -3, -2):
+        assert replay(lines[:i]+lines[i+1:]) == bad
+        assert replay(lines[:i]+[lines[i]]+lines[i:]) == bad
+    for altered in (
+        [b'F']+lines[1:], lines[:-1]+[b'1 failed in 0.03s'],
+        lines[:-4]+[notice, notice]+lines[-4:], lines[:2]+[notice]+lines[2:],
+        lines[:-4]+[notice.replace(b'.xml', b'2.xml')]+lines[-4:],
+        lines[:-2]+[notice]+lines[-2:], lines+[b'noise'],
+        lines[:-4]+[b'E stopping after 1 failures', b'E FAILURES']+lines[-1:],
+        lines[:-4]+[lines[-2], lines[-3], lines[-4], lines[-1]],
+    ):
+        assert replay(altered) == bad
+
+
+@posix_job
+@pytest.mark.parametrize('mutation', ['different', 'absent', 'percent', 'unexplained'])
+def test_contradictory_assertion(tmp_path, monkeypatch, capsys, mutation):
+    root, rev = fixture_repo(tmp_path, monkeypatch, f'assert False, "{CANARY}"')
+    c = make(tmp_path, root, rev)
+    real = c.python
+
+    def change_summary(mode, trace=None):
+        native, raw, err = real(mode, trace)
+        if mode != 'g1':
+            return native, raw, err
+        assert native == 1 and err == b''
+        lines = raw.splitlines(keepends=True)
+        first, second = cases.nodes(1)[:2]
+        if mutation == 'different':
+            lines[-3] = lines[-3].replace(first.encode(), second.encode())
+        elif mutation == 'absent':
+            lines.pop(-3)
+        elif mutation == 'percent':
+            lines[0] = b'F    [ 99%]\n'
+        else:
+            lines.insert(-1, b'unexplained '+CANARY.encode()+b'\n')
+        altered = b''.join(lines)
+        assert raw != altered
+        return native, altered, err
+
+    monkeypatch.setattr(c, 'python', change_summary)
+    (code, reason, delivery), private = public_result(c, capsys)
+    assert (code, reason) == (3, 'ASSERTION')
+    summary, rows = independent(*delivery)
+    assert summary['first'] == private['first'] == ['g1', 'ASSERTION']
+    assert summary['evidence_issue'] == private['issue'] == 'CONSOLE'
+    assert summary['outcome'] == 'INCOMPLETE'
+    assert summary['groups'][0] == dict(verified=False, native=1, pytest=1, completed=1, expected=11)
+    assert rows[0]['call'] == 'assertion' and rows[0]['agreement']
+    assert all(row['status'] == 'NOT RUN' for row in rows[1:])
+    assert not (c.logs/'g2.out').exists()
+    assert assertion_check(c, 1, (c.logs/'g1.out').read_bytes()) == (1, 'ASSERTION', True)
+    if mutation == 'different':
+        shutil.copyfile(delivery[0], tmp_path/'PORTABLE-contradiction.zip')
+
+
+@posix_job
+def test_close_after_verified_pass(tmp_path, monkeypatch, capsys):
+    root, rev = fixture_repo(tmp_path, monkeypatch)
+    now = [0.]
+    w = runner.Watch(0, lambda: now[0], lambda text: None)
+    c = make(tmp_path, root, rev, watch=w)
+    expired = threading.Event()
+    candidate = []
+    check = w.check
+
+    def observe():
+        try:
+            check()
+        finally:
+            if w.cancel == 'TIMEOUT':
+                expired.set()
+
+    def hold_close():
+        z, = c.run.glob('*.zip')
+        digest = evidence.verify(z, c.record)
+        candidate.append((z, digest))
+        assert c.record.code == 0 and w.completed == 17
+        now[0] = w.left()
+        assert expired.wait(3)
+        c.host.closes += 1
+
+    monkeypatch.setattr(w, 'check', observe)
+    monkeypatch.setattr(c.host, 'close', hold_close)
+    result, private = public_result(c, capsys)
+    assert result == (3, 'TIMEOUT', None)
+    assert private['stop'] == 'TIMEOUT' and private['cleanup'] and private['completed'] == 17
+    z, digest = candidate[0]
+    assert list(c.run.glob('*.zip')) == [z] and hashlib.sha256(z.read_bytes()).hexdigest() == digest
+    (tmp_path/'withheld.json').write_bytes(evidence.encode(
+        dict(scope='PORTABLE', outcome=private, unchanged=True, private_candidate_digest=digest)))
+
+
+@pytest.mark.parametrize('delta', [-.001, 0, .001])
+@pytest.mark.parametrize('overall', [False, True])
+def test_settlement_clock_boundary(delta, overall):
+    # Exercise worker completion with no intervening poll. Unit sentinels only.
+    now = [0.]
+    w = runner.Watch(0, lambda: now[0])
+    w.finalize()
+    if overall:
+        w.end = w.overall+1
+    deadline = w.left()
+    candidate = (0, 'OK', ('unit', 'unit'))
+    w.propose(evidence.Record('a'*16, None), candidate)
+    now[0] = deadline+delta
+    expected = candidate if delta < 0 else (3, 'TIMEOUT', None)
+    assert w.settle(candidate) == expected
+    now[0] = deadline+100
+    w.cancel = 'CANCELLED'
+    assert w.settle() == w.settle((3, 'CLEANUP', None)) == expected
+    assert w.cancel == ('TIMEOUT' if delta >= 0 else None)
+
+
+@pytest.mark.parametrize('cause', ['TIMEOUT', 'CANCELLED'])
+def test_pending_stop_survives_finalization(cause):
+    now = [0.]
+    w = runner.Watch(0, lambda: now[0])
+    if cause == 'CANCELLED':
+        w.cancel = cause
+    else:
+        now[0] = w.left()
+    w.finalize()
+    assert w.cancel == cause
+    w.check()  # Bounded diagnostic time, not permission to return success.
+    assert w.settle((0, 'OK', ('unit', 'unit'))) == (3, cause, None)
+
+
+@pytest.mark.parametrize('mode', ['cancel', 'error', 'cancel-error', 'stuck'])
+def test_host_boundary(tmp_path, capsys, monkeypatch, mode):
+    now = [0.]
+    w = runner.Watch(0, lambda: now[0], lambda text: None)
+    c = make(tmp_path, watch=w)
+    released, resume = threading.Event(), threading.Event()
+
+    def close():
+        c.host.closes += 1
+        if mode != 'error':
+            w.cancel = 'CANCELLED'
+        if mode == 'stuck':
+            now[0] += evidence.BUDGETS['cleanup']
+            assert resume.wait(3)
+        released.set()
+        if 'error' in mode:
+            raise OSError(CANARY)
+
+    def provisional():
+        c.prepare()
+        w.finalize()
+        return 0, 'OK', ('unit', 'unit')
+
+    monkeypatch.setattr(c, '_execute', provisional)
+    monkeypatch.setattr(c.host, 'close', close)
+    try:
+        result, private = public_result(c, capsys)
+        reason = 'CLEANUP' if mode == 'error' else 'CANCELLED'
+        assert result == (3, reason, None)
+        assert private['cleanup'] == (mode == 'cancel')
+        if mode != 'cancel':
+            assert private['issue'] == 'CLEANUP'
+        if mode == 'stuck':
+            assert not released.is_set()
+    finally:
+        resume.set()
+    assert released.wait(2)
+    assert w.settle((0, 'OK', ('unit', 'unit'))) == result
+    assert json.loads((c.logs/'outcome.json').read_bytes()) == private
+
+
+@posix_job
+def test_close_error_retains_prior_assertion(tmp_path, monkeypatch, capsys):
+    root, rev = fixture_repo(tmp_path, monkeypatch, 'assert False')
+    c = make(tmp_path, root, rev)
+
+    def close():
+        c.host.closes += 1
+        raise OSError(CANARY)
+
+    monkeypatch.setattr(c.host, 'close', close)
+    result, private = public_result(c, capsys)
+    assert result == (3, 'ASSERTION', None)
+    assert private['first'] == ['g1', 'ASSERTION'] and private['issue'] == 'CLEANUP'
+
+
+def test_outcome_handle_refusal(tmp_path):
+    w = runner.Watch(time.monotonic())
+    w.managed = True
+    path = tmp_path/'outcome.json'
+    path.write_bytes(b'prior')
+    with pytest.raises(FileExistsError):
+        w.reserve(path)
+    assert path.read_bytes() == b'prior'
+    w.reserve(tmp_path/'new')
+    w.outcome.close()
+    candidate = (0, 'OK', ('unit', 'unit'))
+    w.propose(evidence.Record('d'*16, None), candidate)
+    w.settle(candidate)
+    assert w.publish() == (3, 'OUTCOME', None)
+
+
+@posix_job
+@pytest.mark.parametrize('mode', ['revision', 'missing', 'extra'])
+def test_exact_repair_lineage(tmp_path, monkeypatch, mode):
+    root, rev = fixture_repo(tmp_path, monkeypatch)
+    assert source.DELTA == {
+        'scripts/qualify_windows_storage.py', 'scripts/_storage_source.py',
+        'scripts/_storage_evidence.py', 'tests/test_windows_storage_runner.py',
+        'CHANGELOG.md', 'RUNNING.md', 'docs/TESTING_STRATEGY.md'}
+    if mode == 'revision':
+        rev = '0'*40
+    else:
+        name = 'CHANGELOG.md' if mode == 'missing' else 'README.md'
+        (root/name).write_text('# synthetic parent\n' if mode == 'missing' else 'extra\n')
+        git(root, 'add', name)
+        tree = git(root, 'write-tree')
+        rev = git(root, '-c', 'user.name=control', '-c', 'user.email=a@example.invalid',
+                  'commit-tree', tree, '-p', source.BASE, '-m', mode)
+        # Disposable fixture only. Keep the ordinary branch tip in its source checkout intact.
+        git(root, 'update-ref', 'HEAD', rev)
+    c = make(tmp_path, root, rev)
+    c.prepare()
+    with pytest.raises(source.Stop, match='REVISION' if mode == 'revision' else 'DELTA'):
+        c.repo.inspect()
+
+
+@posix_job
+def test_delivery_failure_retains_assertion(tmp_path, monkeypatch, capsys):
+    root, rev = fixture_repo(tmp_path, monkeypatch, 'assert False')
+    c = make(tmp_path, root, rev)
+
+    def unavailable(*args):
+        raise OSError(CANARY)
+
+    monkeypatch.setattr(evidence, 'deliver', unavailable)
+    result, private = public_result(c, capsys)
+    assert result == (3, 'ASSERTION', None)
+    assert private['first'] == ['g1', 'ASSERTION'] and private['issue'] == 'ARCHIVE'
+    assert private['completed'] == 1 and not (c.logs/'g2.out').exists()
+
+
+def test_outcome_sync_failure_withholds_success(tmp_path, monkeypatch):
+    w = runner.Watch(time.monotonic())
+    w.managed = True
+    path = tmp_path/'reserved'
+    w.reserve(path)
+    candidate = (0, 'OK', ('unit', 'unit'))
+    w.propose(evidence.Record('a'*16, None), candidate)
+    w.settle(candidate)
+
+    def fail_sync(fd):
+        raise OSError(CANARY)
+
+    monkeypatch.setattr(os, 'fsync', fail_sync)
+    assert w.publish() == (3, 'OUTCOME', None)
+    assert not path.read_bytes()

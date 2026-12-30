@@ -14,9 +14,9 @@ import types
 # Pins of the helper blobs in the reviewed bootstrap, independent of local Git
 # configuration and sys.path. The complete revision is checked before pytest.
 PINS = {
-    '_storage_source': '764ec124fc9c4caafdc73ff336db85fbab2593b3aaa8600251428bff02751dc1',
+    '_storage_source': 'bb79efbf82a77cbdf66b69b5ac13793ff95b00bf9119bb788dd47f0cab17452b',
     '_storage_cases': 'bdb81f2ca9f5695af2eac9c44546c0e97f5a09984c2067e5608b867374f2cbe6',
-    '_storage_evidence': '2f21fe4f063c96e221de3bbdab959f264a82f610c5593cd77eb8832e951badcc',
+    '_storage_evidence': '024e0dfab92fc35ab389cb65bff10be23f27da7b0dafbde1465e4e3182c6542c',
     '_storage_windows': '97597747c6ee8e7be009aa4477739ee2ba7782081b4fabd21aa802bed89aef90',
 }
 
@@ -86,62 +86,191 @@ def display(message):
 
 
 class Watch:
-    """Only the worker touches files and process APIs. The watchdog can latch
-    expiry while the worker is in a synchronous host call."""
+    """The clock and the single completion slot share one lock. Never take it
+    into a host call, event wait, file operation or output callback."""
     def __init__(self, start, clock=time.monotonic, output=display):
         self.start, self.clock, self.output = start, clock, output
         self.phase, self.step = 'admission', 'host'
         self.progress = self.heartbeat = self.since = start
+        self.overall = start + ev.BUDGETS['overall']
         self.end = start + ev.BUDGETS['admission']
         self.child_end = self.idle = float('inf')
         self.completed = 0
-        self.cancel = None
         self.final = False
-        self.cleanup_end = None
+        self.lock = threading.RLock()
+        self.stop = self.halt = self.limit = self.cleanup_end = None
+        self.completion = self.candidate = self.first = self.issue = None
+        self.managed = False
+        self.outcome = None
 
     def left(self):
-        return min(self.end, self.child_end, self.idle,
-                   self.start + ev.BUDGETS['overall'] - (0 if self.final else 75))
+        with self.lock:
+            return min(self.end, self.child_end, self.idle,
+                       self.overall - (0 if self.final else 75))
+
+    @property
+    def cancel(self):
+        with self.lock:
+            return self.stop
+
+    @cancel.setter
+    def cancel(self, cause):
+        with self.lock:
+            now = self.clock()
+            self._expire(now)
+            self._latch(cause, now)
+
+    def _latch(self, cause, at):
+        if self.completion is None and not self.halt:
+            self.stop = self.stop or cause
+            self.halt = cause
+            self.limit = min(self.overall, at + ev.BUDGETS['cleanup'])
+
+    def _expire(self, now):
+        deadline = self.left()
+        if now >= deadline:
+            self._latch('TIMEOUT', deadline)
+
+    def _check(self):
+        now = self.clock()
+        self._expire(now)
+        if self.halt or self.completion is not None:
+            raise Stop(self.halt or 'CLEANUP', 4)
+        return now
 
     def check(self):
-        if self.cancel:
-            raise Stop(self.cancel, 4)
-        if self.clock() >= self.left():
-            self.cancel = 'TIMEOUT'
-            raise Stop('TIMEOUT', 4)
+        with self.lock:
+            self._check()
 
     def beat(self, force=False):
-        now = self.clock()
-        if force or now-self.heartbeat >= 4:
+        with self.lock:
+            now = self.clock()
+            if not force and now-self.heartbeat < 4:
+                return
             self.heartbeat = now
-            self.output(f'{self.phase} {self.step} | {self.completed}/17 | '
-                        f'{now-self.start:.1f}s elapsed | {now-self.progress:.1f}s idle | '
-                        f'{max(0, self.left()-now):.1f}s left')
+            message = (f'{self.phase} {self.step} | {self.completed}/17 | '
+                       f'{now-self.start:.1f}s elapsed | {now-self.progress:.1f}s idle | '
+                       f'{max(0, self.left()-now):.1f}s left')
+        self.output(message)
 
     def transition(self, phase, step, record):
-        self.check()
-        self.measure(record)
-        self.phase, self.step, self.since = phase, step, self.clock()
-        if phase in ('g1', 'g2'):
-            self.end = self.since + ev.BUDGETS['group']
-        self.progress = self.since
+        with self.lock:
+            now = self._check()
+            record.times[self.phase] = int(1000*(now-self.since))
+            self.phase, self.step, self.since = phase, step, now
+            if phase in ('g1', 'g2'):
+                self.end = now + ev.BUDGETS['group']
+            self.progress = now
         self.beat(True)
 
-    def measure(self, record):
-        record.times[self.phase] = int(1000*(self.clock()-self.since))
-
     def finalize(self):
-        if self.final:
-            return
-        self.final = True
-        self.end = min(self.start + ev.BUDGETS['overall'], self.clock()+ev.BUDGETS['final'])
-        self.cancel = None
-        self.child_end = self.idle = float('inf')
+        with self.lock:
+            if self.final or self.completion is not None:
+                return
+            now = self.clock()
+            self._expire(now)
+            if self.limit is not None and now >= self.limit:
+                return
+            self.final = True
+            self.end = min(self.overall, now+ev.BUDGETS['final'])
+            # Permit diagnostic work only. The original stop remains binding.
+            self.halt = self.limit = None
+            self.child_end = self.idle = float('inf')
 
-    def tick(self, step):
-        self.check()
-        self.step, self.progress = step, self.clock()
-        self.idle = self.progress + ev.BUDGETS['idle']
+    def tick(self, step, *, git=False, finished=False):
+        with self.lock:
+            now = self._check()
+            self.step, self.progress = step, now
+            self.idle = now + ev.BUDGETS['idle']
+            if git:
+                self.child_end = now + ev.BUDGETS['git']
+            if finished:
+                self.completed += 1
+
+    def end_child(self):
+        with self.lock:
+            self._expire(self.clock())
+            self.child_end = self.idle = float('inf')
+
+    def cleanup(self, starting):
+        with self.lock:
+            now = self.clock()
+            if starting:
+                self.cleanup_end = min(now+ev.BUDGETS['cleanup'], self.overall,
+                                       self.limit if self.limit is not None else self.overall)
+            elif self.cleanup_end is not None:
+                require(now < self.cleanup_end, 'CLEANUP')
+                self.cleanup_end = None
+
+    def reserve(self, path):
+        if self.managed:
+            stream = path.open('xb', buffering=0)
+            with self.lock:
+                if self.completion is None:
+                    self.outcome = stream
+                    return
+            stream.close()
+            raise Stop('CLEANUP')
+
+    def propose(self, record, result):
+        with self.lock:
+            if self.completion is None:
+                self.first, self.issue = record.first, record.issue
+                self.phase, self.step = 'cleanup', 'host release'
+                if result[2] and result[0] == record.code:
+                    self.candidate = result
+
+    def settle(self, result=None):
+        """Called at worker return (after host release) or by the watchdog.
+        A poll may win only when cleanup can no longer be confirmed."""
+        with self.lock:
+            if self.completion is not None:
+                return self.completion
+            now = self.clock()
+            self._expire(now)
+            expired = any(d is not None and now >= d for d in (self.limit, self.cleanup_end))
+            if result is None and not expired:
+                return None
+            code, reason, delivery = result or (3, 'CLEANUP', None)
+            if self.stop and not self.first:
+                self.first = self.phase, self.stop
+            first = self.first[1] if self.first else None
+            if expired or reason == 'CLEANUP':
+                self.issue = 'CLEANUP'
+                result = (3, first or 'CLEANUP', None)
+            elif self.halt or (self.stop and (code != 4 or reason != self.stop)):
+                self.issue = self.issue or 'WITHHELD'
+                result = (3, first, None)
+            elif (delivery or code in (0, 1, 4)) and (
+                    not delivery or result != self.candidate or (code == 4 and not self.stop)):
+                self.issue = 'DELIVERY'
+                result = (3, first or 'DELIVERY', None)
+            self.completion = result
+            return result
+
+    def publish(self):
+        # One writer, after settlement. Never reopen a path after releasing
+        # the mutex. The reserved handle is the sole authoritative local record.
+        code, reason, delivery = self.completion
+        if self.outcome is not None:
+            try:
+                with self.outcome as stream:
+                    data = ev.encode(dict(exit=code, reason=reason, first=self.first,
+                                          stop=self.stop, issue=self.issue, completed=self.completed,
+                                          cleanup=self.issue != 'CLEANUP',
+                                          delivery=str(delivery[0]) if delivery else None,
+                                          sha256=delivery[1] if delivery else None))
+                    require(stream.write(data) == len(data), 'OUTCOME')
+                    try:
+                        os.fsync(stream.fileno())
+                    except OSError:
+                        # Invalidate only our uncommitted record, by handle.
+                        stream.truncate(0)
+                        raise
+            except Exception:
+                self.issue = 'OUTCOME'
+                return 3, reason if code else 'OUTCOME', None
+        return self.completion
 
 
 class Controller:
@@ -164,6 +293,10 @@ class Controller:
             self.paths[path] = src.identity(path, True)
         self.guard()
         src.probe(self.run/'p')
+        try:
+            self.watch.reserve(self.logs/'outcome.json')
+        except OSError as exc:
+            raise Stop('OUTCOME') from exc
         self.ready = True
         self.note(settings=self.env, expected=self.repo.expected, python=sys.executable,
                   site=str(self.host.site), image=str(self.host.image))
@@ -200,14 +333,13 @@ class Controller:
         finally:
             for _, _, stage, index, _, _ in trace.events[before:]:
                 case = trace.rows[index]['case'] if index >= 0 else 'inventory'
-                self.watch.tick(case+' '+stage)
+                self.watch.tick(case+' '+stage, finished=stage == 'finish')
                 if stage == 'finish':
-                    self.watch.completed += 1
                     self.watch.beat(True)
 
     def stop_job(self, job):
         w = self.watch
-        w.cleanup_end = min(w.clock()+ev.BUDGETS['cleanup'], w.start+ev.BUDGETS['overall'])
+        w.cleanup(True)
         if not job.empty():
             job.terminate()
         while not job.empty():
@@ -252,19 +384,17 @@ class Controller:
         finally:
             try:
                 job.close()
+                w.cleanup(False)
             except Exception as exc:
                 self.record.cleanup = False
                 raise Stop('CLEANUP') from exc
             finally:
-                w.cleanup_end = None
                 if self.record.cleanup:
                     self.note(native=native, quiescent=True)
 
     def command(self, label, argv, cwd, stdin=None, trace=None):
         w = self.watch
-        w.check()
-        w.child_end = w.clock()+ev.BUDGETS['git'] if label == 'git' else float('inf')
-        w.tick('git '+argv[-1] if label == 'git' else label)
+        w.tick('git '+argv[-1] if label == 'git' else label, git=label == 'git')
         try:
             self.guard()
             prefix = self.logs / (f'git{self.counter}' if label == 'git' else label)
@@ -281,7 +411,7 @@ class Controller:
             w.check()
             return native, *output
         finally:
-            w.child_end = w.idle = float('inf')
+            w.end_child()
 
     def git(self, *args, stdin=None):
         argv = [str(self.host.git), '-c', 'core.hooksPath='+str(self.run/'no-hooks'),
@@ -336,6 +466,8 @@ class Controller:
             self.watch.check()
         self.watch.check()
         self.watch.finalize()
+        if self.watch.cancel:
+            raise Stop(self.watch.cancel, 4)
         self.change('report', 'Chicago')
         r.report = ev.chicago(self.run/'b2', self.logs, t.binding)
         self.note(chicago=src.DIGEST)
@@ -344,6 +476,8 @@ class Controller:
         r, w = self.record, self.watch
         error = exc if isinstance(exc, Stop) else Stop('IO' if isinstance(exc, OSError) else 'UNKNOWN')
         if final:
+            if w.cancel and not r.first:
+                r.fail(w.phase, Stop(w.cancel, 4))
             error = Stop('DRIFT' if w.phase == 'recheck' else 'ARCHIVE')
         elif w.cancel:
             error = Stop(w.cancel, 4)
@@ -356,6 +490,11 @@ class Controller:
                 r.code = 3
 
     def execute(self):
+        result = self._execute()
+        self.watch.propose(self.record, result)
+        return result
+
+    def _execute(self):
         r, w = self.record, self.watch
         delivery = None
         try:
@@ -366,10 +505,12 @@ class Controller:
         except Exception as exc:
             self.failure(exc)
         if not self.ready:
-            return 2, r.first[1], None
+            return 3 if r.first[1] == 'OUTCOME' else 2, r.first[1], None
         if not r.cleanup:
             return 3, 'CLEANUP', None
         w.finalize()
+        if w.cancel and not r.first:
+            r.fail(w.phase, Stop(w.cancel, 4))
         if r.source:
             try:
                 self.change('recheck', 'source')
@@ -383,53 +524,73 @@ class Controller:
             return 3, 'CLEANUP', None
         try:
             self.change('archive', 'validation')
-            self.note(result=r.code, first=r.first, cleanup=r.cleanup, rechecked=r.rechecked,
+            self.note(provisional=r.code, first=r.first, children_closed=r.cleanup, rechecked=r.rechecked,
                       groups=[dict(native=t.native, pytest=t.exit, completed=t.completed,
                                    agreement=t.verified) for t in r.traces])
             delivery = ev.deliver(self.run, r, self.guard)
             self.guard()
-            self.note(delivery=str(delivery[0]), sha256=delivery[1], result=r.code,
+            self.note(candidate=str(delivery[0]), sha256=delivery[1], provisional=r.code,
                       elapsed_ms={**r.times, 'archive': int(1000*(w.clock()-w.since))})
             w.check()
         except Exception as exc:
             self.failure(exc, True)
-            return 3, 'ARCHIVE', None
+            return 3, r.first[1], None
         return r.code, r.first[1] if r.first else 'OK', delivery
 
 
 def bounded(watch, operation):
     done = threading.Event()
-    result = []
+    watch.managed = True
 
     def worker():
+        result = (3, 'CLEANUP', None)
         try:
-            result.append(operation())
-        except Exception as exc:
-            result.append((exc.code if isinstance(exc, Stop) else 2,
-                           exc.reason if isinstance(exc, Stop) else 'HOST', None))
+            result = operation()
+        except Stop as exc:
+            result = exc.code, exc.reason, None
+        except Exception:
+            result = (3, 'CLEANUP', None) if watch.outcome else (2, 'HOST', None)
         finally:
+            watch.settle(result)
             done.set()
 
     threading.Thread(target=worker, daemon=True).start()
-    limit = None
     while True:
         try:
-            if done.wait(.05):
-                return result[0] if result else (3, 'UNKNOWN', None)
-            watch.beat()
+            if done.wait(.05) or watch.settle() is not None:
+                break
             watch.check()
-            limit = None
-        except KeyboardInterrupt:
-            watch.cancel = watch.cancel or 'CANCELLED'
+        except (KeyboardInterrupt, OSError):
+            watch.cancel = 'CANCELLED'
         except Stop:
             pass
-        except OSError:
+        try:
+            watch.beat()
+        except (KeyboardInterrupt, OSError):
             watch.cancel = 'CANCELLED'
-        if watch.cancel:
-            limit = limit or watch.clock()+ev.BUDGETS['cleanup']
-            # Never inspect a stuck worker's logs, even if the direct process exited.
-            if watch.clock() >= min(limit, watch.start+ev.BUDGETS['overall']):
-                return 3, 'CLEANUP', None
+    return watch.publish()
+
+
+def terminal(watch, run, result):
+    code, reason, delivery = result
+    share = f'review only {delivery[0]} SHA-256 {delivery[1]}' if delivery else f'no ZIP ({reason})'
+    detail = f'first {watch.first[0]} {reason}' if watch.first else reason
+    if watch.cancel and watch.cancel != reason:
+        detail += f' | stop {watch.cancel}'
+    if watch.issue and watch.issue != reason:
+        detail += f' | issue {watch.issue}'
+    display(f'{ev.CODES[code]} {detail} | {watch.completed}/17 | private {run} | {share}')
+    return code
+
+
+def run_controller(controller):
+    try:
+        return controller.execute()
+    finally:
+        try:
+            controller.host.close()
+        except Exception as exc:
+            raise Stop('CLEANUP') from exc
 
 
 def main():
@@ -437,28 +598,19 @@ def main():
     watch = Watch(started)
     display(f'admission | proposed private run {run}')
 
-    controller = None
-
     def operation():
-        nonlocal controller
         host = windows.Host(root, work)
         try:
             controller = Controller(host, windows.Job, root, run, revision, watch)
-            return controller.execute()
-        finally:
+        except Exception:
             try:
                 host.close()
-            except OSError:
-                raise Stop('CLEANUP')
+            except Exception as exc:
+                raise Stop('CLEANUP') from exc
+            raise
+        return run_controller(controller)
 
-    code, reason, delivery = bounded(watch, operation)
-    share = f'review only {delivery[0]} SHA-256 {delivery[1]}' if delivery else f'no ZIP ({reason})'
-    first = controller.record.first if controller else None
-    detail = f'first {first[0]} {first[1]}' if first else reason
-    if controller and controller.record.issue and controller.record.issue != reason:
-        detail += f' | evidence {controller.record.issue}'
-    display(f'{ev.CODES[code]} {detail} | {watch.completed}/17 | private {run} | {share}')
-    return code
+    return terminal(watch, run, bounded(watch, operation))
 
 
 if __name__ == '__main__':

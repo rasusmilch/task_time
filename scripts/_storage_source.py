@@ -7,13 +7,12 @@ from pathlib import Path, PureWindowsPath
 import re
 import stat
 
-BASE = '0d4127f5bee5ff0f6deb2ae2370fcb007682a94c'
-BASE_TREE = '459242d0fd39db22fb4f613143429e1b933ea827'
+BASE = 'ca2cc563a5c37f91e4cce16ce2eb61d5d1051876'
+BASE_TREE = '573f4a07d4c09e42ba98bdb0910749143588a50e'
 ORIGIN = 'https://github.com/rasusmilch/task_time.git'
 BRANCH = 'feature/chronicle-rewrite'
 ENTRY = 'scripts/qualify_windows_storage.py'
-DELTA = {ENTRY, 'scripts/_storage_windows.py', 'scripts/_storage_source.py',
-         'scripts/_storage_cases.py', 'scripts/_storage_evidence.py',
+DELTA = {ENTRY, 'scripts/_storage_source.py', 'scripts/_storage_evidence.py',
          'tests/test_windows_storage_runner.py', 'RUNNING.md', 'CHANGELOG.md',
          'docs/TESTING_STRATEGY.md'}
 REPORT = 'Chronicle-POL-R-2026-10-19.txt'
@@ -234,8 +233,8 @@ class Repository:
                 require([h for h in headers if h.startswith('parent ')] == ['parent '+BASE],
                         'PARENT', 2)
         files = self.manifest(self.expected, tree)
-        require({n for n in old.keys() | files.keys() if old.get(n) != files.get(n)}
-                == DELTA and old.keys() <= files.keys(), 'DELTA', 2)
+        require(len(files) == 92 and old.keys() == files.keys() and
+                {n for n in files if old[n] != files[n]} == DELTA, 'DELTA', 2)
         require(not git('status', '--porcelain=v1', '-z', '--untracked-files=all')
                 and set(git('ls-files', '-v', '-z').split(b'\0')) ==
                 {b''} | {('H '+n).encode() for n in files}, 'DIRTY', 2)

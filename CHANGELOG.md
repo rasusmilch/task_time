@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Settle the storage runner result after host release and withhold earlier
+  archives on late stops. Require exact pytest failure summaries and resolve
+  the Windows controls from the reviewed checkout. Independent review and
+  native Windows execution remain outstanding.
+
 - Add an optional one-command Windows storage check for the current 17 store,
   worker and frozen-report cases. Validate a private source snapshot, observe
   both pytest groups and verify a sanitized review archive. Portable controls
